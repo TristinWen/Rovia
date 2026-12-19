@@ -2,6 +2,7 @@
         xmlns:local="using:Rovia.Desktop" x:Class="Rovia.Desktop.WorkloadWindow"
         Width="830" Height="705" MinWidth="740" MinHeight="625" Title="{x:Static local:Labels.Readiness}"
         WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
+  <Grid>
   <Grid x:Name="Controls" RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="24,20" RowSpacing="14">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
       <StackPanel Spacing="6">
@@ -74,5 +75,15 @@
         <SelectableTextBlock x:Name="Example" FontFamily="Consolas" Foreground="#81E6FF" TextWrapping="Wrap"/>
       </StackPanel>
     </Border>
+  </Grid>
+  <Border x:Name="Waiting" IsVisible="False" Background="#9909111D">
+    <Border Classes="panel" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel Spacing="14" Width="320">
+        <TextBlock Text="{x:Static local:Labels.MeasuringWorkload}" TextWrapping="Wrap" FontSize="16"/>
+        <ProgressBar IsIndeterminate="True" Height="4" Foreground="#69DFFF"/>
+        <Button x:Name="CancelCheck" Content="{x:Static local:Labels.Cancel}" Click="CancelClicked" HorizontalAlignment="Right"/>
+      </StackPanel>
+    </Border>
+  </Border>
   </Grid>
 </Window>

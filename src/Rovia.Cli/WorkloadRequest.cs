@@ -3,6 +3,18 @@ using Rovia.Runtime.Tasks;
 
 internal static partial class RoviaCli
 {
+    // Desktop owns one redirected pipe per preflight. Losing the owner cancels setup and all probes.
+    private static Task WatchPreflightOwnerAsync(TextReader input, CancellationTokenSource lifetime) => Task.Run(() =>
+    {
+        try { input.Read(); }
+        catch (IOException) { }
+        finally
+        {
+            try { lifetime.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+    });
+
     /// <summary>Only consume flags before the separator. Check-only mode never accepts a child.</summary>
     private sealed record WorkloadRequest(TaskLaunch Launch, WorkloadPlan? Plan, WorkloadGate? Gate, bool SkipHistory = false)
     {

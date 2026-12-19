@@ -29,6 +29,31 @@ public sealed class WindowTests : IDisposable
     public void Dispose() => _directory.Delete(recursive: true);
 
     [AvaloniaFact]
+    public async Task CancelReleasesReadinessControlsAndSignalsTheCli()
+    {
+        string directory = _directory.FullName;
+        new WorkloadPlan(1, [new("api", 200)]).Save(directory, "test");
+        File.WriteAllText(Path.Combine(directory, "service-targets.json"),
+            """{"targets":{"api":"https://api.example.org/check"}}""");
+        WorkloadWindow window = new(directory, async (token, _) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), token);
+            throw new InvalidOperationException();
+        });
+        try
+        {
+            window.Show();
+            Task active = window.MeasureAsync();
+            Assert.True(window.Waiting.IsVisible);
+            window.CancelCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await active.WaitAsync(TimeSpan.FromSeconds(1));
+            Assert.False(window.Waiting.IsVisible);
+            Assert.True(window.TestRoutes.IsEnabled);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task ReadinessExplainsEachDependencyAndSimulatesWithoutNetwork()
     {
         CultureInfo.CurrentUICulture = new("zh-CN");

@@ -228,10 +228,13 @@ public partial class WorkloadWindow : Window
             await MeasureAsync();
     }
 
+    private void CancelClicked(object? sender, RoutedEventArgs args) => _pending?.Cancel();
+
     internal async Task MeasureAsync()
     {
         if (_plan == null || Plans.SelectedItem is not string name || _pending != null) return;
         Controls.IsEnabled = false;
+        Waiting.IsVisible = true;
         _pending = new(TimeSpan.FromSeconds(135));
         try
         {
@@ -267,7 +270,12 @@ public partial class WorkloadWindow : Window
                 Details.Text += Pick(" Receipt not saved.", " 回执未保存。");
             LoadHistory();
         }
+        catch (OperationCanceledException)
+        {
+            SetHeadline(Pick("Check cancelled", "验收已取消"));
+            Details.Text = Pick("The temporary session has been asked to stop.", "已请求停止临时会话。");
+        }
         catch { SetHeadline(Pick("Result unavailable. Refresh the workload.", "验收结果不可用，请重新选择清单。"), false); }
-        finally { _pending.Dispose(); _pending = null; Controls.IsEnabled = true; }
+        finally { _pending.Dispose(); _pending = null; Waiting.IsVisible = false; Controls.IsEnabled = true; }
     }
 }

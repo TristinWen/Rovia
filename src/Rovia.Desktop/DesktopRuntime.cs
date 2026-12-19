@@ -95,6 +95,11 @@ internal sealed class DesktopRuntime(string directory, string? pipeName = null)
         };
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
+        if (arguments.FirstOrDefault() == "preflight")
+        {
+            start.RedirectStandardInput = true;
+            start.Environment["ROVIA_PREFLIGHT_OWNER"] = "stdin";
+        }
         start.Environment["ROVIA_DATA_DIR"] = directory;
         return start;
     }
@@ -103,6 +108,12 @@ internal sealed class DesktopRuntime(string directory, string? pipeName = null)
     {
         token.ThrowIfCancellationRequested();
         using Process process = Process.Start(start) ?? throw new IOException("Cannot start the Rovia CLI.");
+        // Only preflight has an owner pipe. Closing it cancels the temporary task and lets the CLI clean up.
+        using var registration = start.RedirectStandardInput ? token.Register(() =>
+        {
+            try { process.StandardInput.Close(); }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
+        }) : default;
         Task<string> output = process.StandardOutput.ReadToEndAsync(token);
         Task<string> error = process.StandardError.ReadToEndAsync(token);
         await Task.WhenAll(process.WaitForExitAsync(token), output, error);

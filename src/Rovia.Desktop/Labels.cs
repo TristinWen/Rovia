@@ -37,6 +37,7 @@ public static class Labels
     public static string AppEmpty => Pick("No application overrides", "暂无应用分流规则");
     public static string NextConnect => Pick("Changes apply on the next connection.", "设置在下一次连接时生效。");
     public static string McpHint => Pick("Read-only agent tools over stdio", "只读 AI 工具 · 本地标准输入输出");
+    public static string MeasuringWorkload => Pick("Testing up to three routes. No app will be launched.", "正在验收最多三条候选线路，不会启动应用。");
     public static string FirstStep => Pick("01    Save public HTTPS health endpoints without keys or tokens.", "01    添加无需密钥的公开 HTTPS 健康检测地址。");
     public static string SecondStep => Pick("02    Choose services and set timing limits for each one.", "02    选择任务依赖的服务，分别设定首字节和停顿上限。");
     public static string ThirdStep => Pick("03    Test a route, then inspect or replay the results offline.", "03    验收线路，查看各项差距，或用旧样本离线复判。");

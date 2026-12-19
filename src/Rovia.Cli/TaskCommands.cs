@@ -24,6 +24,8 @@ internal static partial class RoviaCli
         string? sessionId = null;
         bool launched = false;
         using CancellationTokenSource lifetime = new();
+        if (checkOnly && Console.IsInputRedirected && Environment.GetEnvironmentVariable("ROVIA_PREFLIGHT_OWNER") == "stdin")
+            _ = WatchPreflightOwnerAsync(Console.In, lifetime);
         using CancellationTokenSource startup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         ConsoleCancelEventHandler cancel = (_, e) => { e.Cancel = true; lifetime.Cancel(); };
         Console.CancelKeyPress += cancel;
