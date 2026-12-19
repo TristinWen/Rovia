@@ -48,7 +48,7 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
                 // before verification or child launch. Failure must not fall back to another route.
                 clearBackendConfigs?.Invoke();
                 // Both sing-box mixed and Xray HTTP inbounds accept the exact URL supplied to the child.
-                EgressVerificationResult result = await verifier.VerifyAsync(endpoint, preparation.Token);
+                EgressVerificationResult result = await verifier.VerifyFirstSuccessAsync(endpoint, preparation.Token);
                 if (result.FastestSuccess is not { } sample)
                 {
                     failure = "egress_failed";
