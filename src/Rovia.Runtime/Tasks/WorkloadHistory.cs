@@ -47,26 +47,49 @@ public sealed class WorkloadHistory(string directory)
     {
         if (r is null || !Guid.TryParseExact(r.Id, "N", out _) ||
             r.TargetKey is not { Length: 64 } || !r.TargetKey.All(char.IsAsciiHexDigit) ||
-            r.Outcome is not ("passed" or "rejected" or "completed" or "child-error" or "interrupted" or "unavailable") ||
             r.Trials is not { Length: <= WorkloadGate.CandidateLimit } ||
             r.Limits is not { Length: >= 1 and <= 6 } ||
             r.Limits.Any(b => b is null || b.FirstByteMs is < 1 or > 30000 || b.MaxGapMs is < 1 or > 5000))
             return false;
         WorkloadPlan original = new(1, r.Limits.Select((b, i) =>
             new WorkloadNeed($"slot{i}", b.FirstByteMs, b.MaxGapMs)).ToArray());
+        bool passed = false;
         foreach (var trial in r.Trials)
         {
-            if (trial?.Checks is null || trial.Checks.Length != r.Limits.Length) return false;
+            // The runner stops searching as soon as a candidate qualifies.
+            if (passed || trial?.Checks is null || trial.Checks.Length != r.Limits.Length) return false;
             for (int i = 0; i < trial.Checks.Length; i++)
             {
-                if (trial.Checks[i]?.Sample is not WorkloadSample s || s.Slot != i ||
-                    s.FirstByteMs is < 0 || s.MaxGapMs is < 0 ||
-                    s.Status is not ("ok" or "sample-limit" or "insufficient" or "service-error")) return false;
+                if (trial.Checks[i]?.Sample is not WorkloadSample s || s.Slot != i || !ValidSample(s, r.Limits[i]))
+                    return false;
             }
             if (!trial.Checks.SequenceEqual(WorkloadEvaluator.Evaluate(original, trial.Checks.Select(c => c.Sample).ToArray())))
                 return false;
+            passed = trial.Passed;
         }
-        return true;
+        return r.Outcome switch
+        {
+            "passed" or "completed" or "child-error" or "interrupted" => passed,
+            "rejected" => r.Trials.Length > 0 && !passed,
+            // A launcher can fail before sampling or after qualification but before the child starts.
+            "unavailable" => true,
+            _ => false
+        };
+    }
+
+    private static bool ValidSample(WorkloadSample sample, WorkloadLimit original)
+    {
+        if (sample.FirstByteMs is < 0 || sample.MaxGapMs is < 0)
+            return false;
+        if (sample.Status is "insufficient" or "service-error")
+            return true;
+        if (sample.Status is not ("ok" or "sample-limit") || sample.FirstByteMs is not (>= 1 and <= 30000))
+            return false;
+        // A first-byte-only request cannot provide evidence for a later stream replay.
+        if (original.MaxGapMs is null)
+            return sample.Status == "ok" && sample.MaxGapMs is null;
+        // Both durations are rounded up separately within the diagnostic's 30 s deadline.
+        return sample.MaxGapMs is >= 1 and <= 5000 && sample.FirstByteMs + sample.MaxGapMs <= 30001;
     }
 
     public WorkloadReceipt Record(WorkloadPlan plan, WorkloadGate gate, string outcome)
