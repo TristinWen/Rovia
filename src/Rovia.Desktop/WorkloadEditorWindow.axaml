@@ -1,0 +1,101 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Rovia.Desktop" x:Class="Rovia.Desktop.WorkloadEditorWindow"
+        Width="750" MinWidth="650" SizeToContent="Height" MinHeight="420" MaxHeight="718"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
+  <Window.Styles>
+    <Style Selector="TextBlock.caption">
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="#A2B8D3"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style Selector="TextBox.budget">
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="Padding" Value="11,8"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="TextBox.invalid">
+      <Setter Property="BorderBrush" Value="#F7AC83"/>
+    </Style>
+    <Style Selector="ComboBox.invalid">
+      <Setter Property="BorderBrush" Value="#F7AC83"/>
+    </Style>
+    <Style Selector="Button.remove">
+      <Setter Property="Padding" Value="8"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#91A7C2"/>
+    </Style>
+    <Style Selector="Button.remove:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#40232F"/>
+      <Setter Property="Foreground" Value="#FFA49B"/>
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Grid ColumnDefinitions="Auto,*" Margin="26,20,26,18" ColumnSpacing="14">
+      <Border Background="#122D41" BorderBrush="#21445C" BorderThickness="1" CornerRadius="13" Width="48" Height="48">
+        <Path Width="26" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Data="M2,5 L4,7 L8,3 M12,5 H24 M2,13 L4,15 L8,11 M12,13 H24 M3,21 H7 M12,21 H19"
+              Stroke="#76E0FF" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round"/>
+      </Border>
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+        <TextBlock x:Name="Heading" FontSize="23" FontWeight="SemiBold"/>
+        <TextBlock x:Name="Description" Classes="subtle" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Grid>
+    <ScrollViewer x:Name="Scroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="16" Margin="26,0,26,14">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <TextBlock x:Name="NameLabel" FontWeight="Medium"/>
+            <TextBlock x:Name="NameHelp" Grid.Column="1" Classes="caption" TextAlignment="Right" VerticalAlignment="Center"/>
+          </Grid>
+          <TextBox x:Name="NameInput" Height="42" VerticalContentAlignment="Center"/>
+        </StackPanel>
+        <Border Classes="panel" Padding="18,13,18,15">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
+              <TextBlock x:Name="ServicesLabel" Classes="title"/>
+              <Border Grid.Column="1" Background="#1C344A" CornerRadius="12" Padding="10,3" VerticalAlignment="Center">
+                <TextBlock x:Name="CountText" Foreground="#8FE4FF" FontSize="12" FontWeight="SemiBold"/>
+              </Border>
+              <Button x:Name="AddButton" Grid.Column="3" Classes="active" Click="AddClicked" Padding="12,7">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <Path Stroke="#7DDDFF" StrokeThickness="1.7" Data="M1,7 H13 M7,1 V13" Width="14" Height="14" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="AddLabel" FontSize="13"/>
+                </StackPanel>
+              </Button>
+            </Grid>
+            <StackPanel x:Name="Table" Spacing="9">
+              <Grid ColumnDefinitions="*,140,148,36" ColumnSpacing="12">
+                <TextBlock x:Name="TargetLabel" Classes="caption"/>
+                <TextBlock x:Name="FirstLabel" Grid.Column="1" Classes="caption"/>
+                <TextBlock x:Name="GapLabel" Grid.Column="2" Classes="caption"/>
+              </Grid>
+              <StackPanel x:Name="Rows" Spacing="8"/>
+            </StackPanel>
+            <Border x:Name="Empty" Background="#0D1725" Padding="18,23" CornerRadius="10" IsVisible="False">
+              <TextBlock x:Name="EmptyText" TextAlignment="Center" TextWrapping="Wrap" Foreground="#B8CBE3"/>
+            </Border>
+            <TextBlock x:Name="LimitHelp" Classes="caption"/>
+            <Border BorderBrush="#27374B" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
+                <Path Stroke="#77CBEA" StrokeThickness="1.5" Width="17" Height="17" VerticalAlignment="Center"
+                      Data="M8.5,1 A7.5,7.5 0 1 0 8.5,16 A7.5,7.5 0 1 0 8.5,1 M8.5,7.5 V12.4 M8.5,4.6 V5.7"/>
+                <TextBlock Grid.Column="1" x:Name="TargetHelp" Classes="caption" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="2" BorderBrush="#202F42" BorderThickness="0,1,0,0" Padding="26,12,26,16">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+        <TextBlock x:Name="Feedback" Classes="subtle" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        <Button x:Name="CancelButton" Grid.Column="1" Click="CancelClicked" IsCancel="True" Padding="17,11"
+                Content="{x:Static local:Labels.Cancel}"/>
+        <Button x:Name="SaveButton" Grid.Column="2" Click="SaveClicked" IsDefault="True"
+                Classes="primary" Padding="22,12" IsEnabled="False"/>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>
