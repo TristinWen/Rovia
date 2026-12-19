@@ -8,7 +8,8 @@ using Rovia.Core.Models;
 namespace Rovia.Runtime.Tasks;
 
 /// <summary>Describes verified proxy readiness without exposing node names, arguments or credentials.</summary>
-public sealed record TaskRoute(string Backend, int Port, DateTimeOffset VerifiedAt, double LatencyMs);
+public sealed record TaskRoute(string Backend, int Port, DateTimeOffset VerifiedAt, double LatencyMs,
+    TaskProcess? Transport = null, TaskProcess? Child = null);
 
 /// <summary>Owns one pinned loopback route until the child exits, fails or is explicitly cancelled.</summary>
 public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, MultiTargetEgressVerifier verifier)
@@ -40,7 +41,8 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
                 BackendStatus status = await backend.GetStatusAsync(preparation.Token);
                 if (!status.IsRunning || status.LocalEndpoint?.Port != port || status.LocalEndpoint.Host != "127.0.0.1")
                     throw new TaskRouteException("backend_failed");
-                route = new(status.BackendName ?? "unknown", port, DateTimeOffset.UtcNow, sample.Duration.TotalMilliseconds);
+                route = new(status.BackendName ?? "unknown", port, DateTimeOffset.UtcNow,
+                    sample.Duration.TotalMilliseconds, TaskProcess.Capture(status.ProcessId));
             }
             catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidOperationException
                 or NotSupportedException or TimeoutException or System.ComponentModel.Win32Exception or TaskRouteException)
@@ -50,12 +52,12 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
             }
 
             preparation.Token.ThrowIfCancellationRequested();
-            ready?.Invoke(route);
-            preparation.Token.ThrowIfCancellationRequested();
             // Never retry or replay a child after it has been launched.
-            using Process child = Process.Start(launch.CreateChild(endpoint)) ?? throw new TaskRouteException("launch_failed");
+            using Process child = StartChild(launch.CreateChild(endpoint));
             try
             {
+                preparation.Token.ThrowIfCancellationRequested();
+                ready?.Invoke(route with { Child = TaskProcess.Capture(child.Id) });
                 Task exited = child.WaitForExitAsync();
                 using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(250));
                 while (!exited.IsCompleted)
@@ -82,6 +84,15 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
         }
         preparation.Token.ThrowIfCancellationRequested();
         throw new TaskRouteException(failure);
+    }
+
+    private static Process StartChild(ProcessStartInfo start)
+    {
+        try { return Process.Start(start) ?? throw new TaskRouteException("launch_failed"); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            throw new TaskRouteException("launch_failed");
+        }
     }
 
     private static Mutex ReservePort(out int port)

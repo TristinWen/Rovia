@@ -25,6 +25,32 @@ The default startup budget is 120 seconds. Pass `--timeout-ms 30000` before
 After launch the route stays pinned. Backend failure interrupts the task and
 Rovia never retries the command. Ctrl+C requests cancellation.
 
+## Session control
+
+The launcher writes its 32-character session ID to stderr. Control commands
+can use the same data directory from another terminal.
+
+```text
+rovia sessions --json
+rovia status --session <id> --json
+rovia disconnect --session <id> --wait --json
+```
+
+Status reports when the route was verified and the age of that result. It
+does not continuously test the destination. Stop requests go to the selected
+session's current-user pipe. `--wait` checks the owner, child and backend
+process identities and waits for the loopback listener to disappear. The
+default deadline is 10 seconds, adjustable with `--timeout-ms`. Repeating
+the command is safe. If a launcher crashes during startup, use the same
+`disconnect --session <id> --wait` command to remove leftover generated
+configuration from its private directory.
+
+On Windows each foreground launcher enters a separate job before starting
+the backend or client. Job creation failure prevents launch. Killing a
+synthetic launcher in the Windows fixture closed its child listener while
+the control session remained active. Other operating systems do not have
+this crash containment guarantee.
+
 ## Coverage observed
 
 The controlled Windows test uses two simultaneous curl.exe 8.23.0 children,
@@ -33,10 +59,12 @@ The fixtures forward only to that destination with distinct route markers.
 
 | Workload | Observation |
 | --- | --- |
-| Windows curl.exe 8.23.0 with the task environment | Each child received its own route marker. |
+| Windows curl.exe 8.23.0 launched with inherited `NO_PROXY=*` | The launcher cleared the override. Each child received its own route marker. |
 | Independent control process | The destination observed the direct request. |
 | Routed curl.exe with an explicit proxy opt-out | The request went direct. |
 | Windows cmd.exe exiting with 37 | The runner returned 37. |
+| Synthetic egress rejection | The runner rejected the route before launching the child. |
+| Backend reported stopped after launch | The runner terminated its sleeping child and did not try the second route. |
 
 The fixture demonstrates environment handling. It does not validate a real
 relay, TLS tunneling, client DNS, IPv6, UDP, QUIC or arbitrary applications.

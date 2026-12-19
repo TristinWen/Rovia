@@ -19,6 +19,7 @@ internal static partial class RoviaCli
         {
             "import" or "subscription-add" => machine,
             "run" => true,
+            "sessions" or "status" or "disconnect" when operation == "sessions" || prefix.Contains("--session") => true,
             _ => false
         };
         if (!handled) return null;
@@ -34,6 +35,7 @@ internal static partial class RoviaCli
             {
                 "import" or "subscription-add" => await ProtectedImportAsync(command, directory, operationId),
                 "run" => await RunTaskAsync(command, directory, operationId),
+                "sessions" or "status" or "disconnect" when operation == "sessions" || prefix.Contains("--session") => await SessionCommandAsync(command, directory, operationId),
                 _ => WriteAgentResult(operation, errorCode: "unsupported_operation", operationId: operationId)
             };
         }

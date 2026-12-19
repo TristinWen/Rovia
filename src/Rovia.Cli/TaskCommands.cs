@@ -61,10 +61,14 @@ internal static partial class RoviaCli
             }
 
             sessionId = Guid.NewGuid().ToString("N");
-            string directory = Path.Combine(Path.GetFullPath(dataDirectory), "sessions", sessionId);
+            TaskSessionStore sessions = new(dataDirectory);
+            string directory = sessions.SessionDirectory(sessionId);
+            WindowsTaskJob.AttachCurrentLauncher();
             PrivateTaskDirectory.Create(directory);
             try
             {
+                await using TaskSessionHost host = new(sessions, sessionId, routing.DnsPolicy.ProxyRemoteQueries, lifetime);
+                Console.Error.WriteLine($"Rovia task {sessionId}, operation {operationId}. {TaskCoverage}");
                 ProxyBackendRouter CreateTaskBackend(int port) => new(dataDirectory,
                     routing with
                     {
@@ -83,9 +87,12 @@ internal static partial class RoviaCli
                         .Where(row => row.Health.State != NodeHealthState.Offline).Select(row => row.Node).ToArray();
                 }
                 TaskRouteRunner runner = new(CreateTaskBackend, new MultiTargetEgressVerifier(new HttpEgressProbe()));
-                Console.Error.WriteLine($"Rovia task {sessionId}, operation {operationId}. {TaskCoverage}");
-                return await runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, _ =>
-                    RuntimePreflight.DeleteGeneratedConfigs(directory));
+                return await runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, route =>
+                {
+                    startup.CancelAfter(Timeout.InfiniteTimeSpan);
+                    RuntimePreflight.DeleteGeneratedConfigs(directory);
+                    host.Ready(route);
+                });
             }
             finally
             {

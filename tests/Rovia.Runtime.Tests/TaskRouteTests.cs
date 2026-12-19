@@ -129,10 +129,54 @@ public sealed class TaskRouteTests
         Assert.Equal(37, await runner.RunAsync(launch, [new() { Id = "first" }], timeout.Token, timeout.Token));
     }
 
+    [Fact]
+    public async Task FailedEgress_DoesNotStartChild()
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        TaskRouteRunner runner = new(port => new FixtureBackend(port, "http://127.0.0.1/", _ => Task.CompletedTask),
+            new(new FailedProbe(), [new Uri("http://127.0.0.1/")], 1));
+        TaskLaunch launch = TaskLaunch.Parse(["run", "--profile", "a", "--", "never-run"]);
+        TaskRouteException failure = await Assert.ThrowsAsync<TaskRouteException>(() =>
+            runner.RunAsync(launch, [new() { Id = "a" }], timeout.Token, timeout.Token));
+        Assert.Equal("egress_failed", failure.Code);
+    }
+
+    [Fact]
+    public async Task BackendExit_InterruptsChildWithoutReplayingCommand()
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+        await using LoopbackServer destination = new(0, _ => Task.FromResult("ok"));
+        int launches = 0;
+        TaskProcess? owner = null;
+        TaskRouteRunner runner = new(port => new FixtureBackend(port, destination.Address, _ => Task.CompletedTask, true),
+            new(new HttpEgressProbe(), [new Uri(destination.Address)], 1));
+        TaskLaunch launch = OperatingSystem.IsWindows()
+            ? new("auto", Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
+                ["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 10"], TimeSpan.FromSeconds(10), false)
+            : new("auto", "/bin/sleep", ["10"], TimeSpan.FromSeconds(10), false);
+        TaskRouteException failure = await Assert.ThrowsAsync<TaskRouteException>(() =>
+            runner.RunAsync(launch, [new() { Id = "first" }, new() { Id = "second" }], timeout.Token,
+                timeout.Token, route => { launches++; owner = route.Child; }));
+        Assert.Equal("interrupted", failure.Code);
+        Assert.Equal(1, launches);
+        Assert.NotNull(owner);
+        using Process? remaining = owner.Open();
+        Assert.Null(remaining);
+    }
+
+    /// <summary>Rejects startup without opening a network connection.</summary>
+    private sealed class FailedProbe : IEgressProbe
+    {
+        public Task<EgressProbeResult> ProbeAsync(Uri proxyEndpoint, Uri target, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new EgressProbeResult(false, target, TimeSpan.Zero, 403, EgressFailureKind.Http, "private detail"));
+    }
+
     /// <summary>Forwards to one fixed loopback destination with a synthetic route marker only.</summary>
-    private sealed class FixtureBackend(int port, string destination, Func<CancellationToken, Task> barrier) : IProxyBackend
+    private sealed class FixtureBackend(int port, string destination, Func<CancellationToken, Task> barrier,
+        bool failAfterReady = false) : IProxyBackend
     {
         private LoopbackServer? _server;
+        private int _checks;
         public BackendCapabilities Capabilities => new(false, false, false, false, new HashSet<ProxyProtocol>());
         public async Task StartAsync(ProxyNode node, CancellationToken cancellationToken = default)
         {
@@ -144,7 +188,7 @@ public sealed class TaskRouteTests
             await barrier(cancellationToken);
         }
         public Task<BackendStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new BackendStatus(true, null, "fixture", new Uri(_server!.Address), BackendName: "fixture"));
+            Task.FromResult(new BackendStatus(!failAfterReady || ++_checks == 1, null, "fixture", new Uri(_server!.Address), BackendName: "fixture"));
         public Task StopAsync(CancellationToken cancellationToken = default) => DisposeAsync().AsTask();
         public Task SwitchNodeAsync(ProxyNode node, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public ValueTask DisposeAsync() => _server?.DisposeAsync() ?? ValueTask.CompletedTask;

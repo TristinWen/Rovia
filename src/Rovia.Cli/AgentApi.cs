@@ -31,6 +31,8 @@ internal static partial class RoviaCli
         "interrupted" => new(code, "Task interrupted.", false),
         "launch_failed" => new(code, "Cannot start the requested client.", false),
         "invalid_endpoint" => new(code, "Loopback proxy endpoint required.", false),
+        "session_not_found" => new(code, "Task session not found.", false),
+        "session_unavailable" => new(code, "Unable to contact this task.", false),
         "invalid_arguments"     => new(code, "Check command arguments and flags.", false),
         "unsupported_operation" => new(code, "Use capabilities to list supported operations.", false),
         "invalid_configuration" => new(code, "Check the saved configuration.", false),
@@ -66,7 +68,7 @@ internal static partial class RoviaCli
     private static object AgentCapabilities() => new
     {
         mcp = new { transport = "stdio", readOnly = true, tools = McpTools.Select(tool => tool.Name).ToArray() },
-        operations = AgentOperations.Concat(["run", "import", "subscription-add"]).ToArray(),
+        operations = AgentOperations.Concat(["sessions", "run", "import", "subscription-add"]).ToArray(),
         dryRun = new[] { "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
         wait = new[] { "disconnect" },
         desktopProtocol = RuntimeProtocol.Version,

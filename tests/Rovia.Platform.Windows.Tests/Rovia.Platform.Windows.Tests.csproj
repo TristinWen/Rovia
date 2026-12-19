@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Rovia.Platform.Windows\Rovia.Platform.Windows.csproj" />
+    <ProjectReference Include="..\Rovia.TaskFixture\Rovia.TaskFixture.csproj" />
   </ItemGroup>
 
 </Project>
