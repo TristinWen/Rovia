@@ -36,6 +36,7 @@ internal static partial class RoviaCli
         "target_not_configured" => new(code, "Configure a named HTTPS target.", false),
         "profile_not_active" => new(code, "Select the active route.", false),
         "route_changed" => new(code, "The route changed during the measurement.", false),
+        "privacy_settings_invalid" => new(code, "Review the local privacy check settings.", false),
         "invalid_arguments"     => new(code, "Check command arguments and flags.", false),
         "unsupported_operation" => new(code, "Use capabilities to list supported operations.", false),
         "invalid_configuration" => new(code, "Check the saved configuration.", false),
@@ -71,7 +72,7 @@ internal static partial class RoviaCli
     private static object AgentCapabilities() => new
     {
         mcp = new { transport = "stdio", readOnly = true, tools = McpTools.Select(tool => tool.Name).ToArray() },
-        operations = AgentOperations.Concat(["sessions", "run", "import", "subscription-add"]).ToArray(),
+        operations = AgentOperations.Concat(["privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
         dryRun = new[] { "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
         wait = new[] { "disconnect" },
         desktopProtocol = RuntimeProtocol.Version,
