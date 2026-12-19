@@ -9,7 +9,11 @@ namespace Rovia.Runtime.Tasks;
 
 /// <summary>Describes verified proxy readiness without exposing node names, arguments or credentials.</summary>
 public sealed record TaskRoute(string Backend, int Port, DateTimeOffset VerifiedAt, double LatencyMs,
-    TaskProcess? Transport = null, TaskProcess? Child = null);
+    TaskProcess? Transport = null, TaskProcess? Child = null)
+{
+    /// <summary>The desktop host owns the backend and port for a shared task.</summary>
+    public bool Shared { get; init; }
+}
 
 /// <summary>Owns one pinned loopback route until the child exits, fails or is explicitly cancelled.</summary>
 public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, MultiTargetEgressVerifier verifier,

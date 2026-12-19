@@ -382,6 +382,8 @@ internal static partial class RoviaCli
         RuntimeControlServer server = new(pipeName, () => session.Read() with
         {
             Switching = monitor.IsSwitching,
+            WorkloadCompatible = !requestedOptions.RoutingRules.Any(rule =>
+                rule.Action == Rovia.Core.Policies.RouteAction.Direct || rule.ProcessNames.Count != 0),
             RoutePolicy = automatic ? StableMode ? "stable" : "adaptive" : "manual"
         }, exit.Cancel, token => monitor.IsSwitching
             ? Task.FromException(new IOException("Route verification pending."))
@@ -718,8 +720,8 @@ internal static partial class RoviaCli
           rovia status|disconnect --session <id> [--wait] --json
           rovia workloads [show <name>] --json
           rovia receipts [--replay <id> --workload <name>|--clear --confirm] --json
-          rovia preflight --profile <id|alias|auto> --workload <name> [--dry-run] [--no-receipt] --json
-          rovia run --profile <id|alias|auto> [--workload <name> [--no-receipt]] [--dry-run --json] -- <program> [args]
+          rovia preflight (--active | --profile <id|alias|auto>) --workload <name> [--dry-run] [--no-receipt] --json
+          rovia run (--active | --profile <id|alias|auto>) [--workload <name> [--no-receipt]] [--dry-run --json] -- <program> [args]
           rovia <command> --json
           rovia connect <node-id> --dry-run --json
           rovia disconnect --wait --json

@@ -95,7 +95,7 @@ internal static partial class RoviaCli
         {
             sessionId = session.Id,
             state = session.State,
-            mode = "task",
+            mode = route?.Shared == true ? "shared" : "task",
             startedAt = session.CreatedAt.ToUniversalTime(),
             backend,
             dnsPolicy = backend switch

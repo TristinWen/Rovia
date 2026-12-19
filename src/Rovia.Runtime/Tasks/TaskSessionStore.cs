@@ -292,7 +292,7 @@ public sealed class TaskSessionStore(string dataDirectory)
                 if (active is not null)
                     await active.WaitForExitAsync(cancellationToken);
             }
-            while (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
+            while (!route.Shared && IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
                        .Any(listener => listener.Port == route.Port && listener.Address.Equals(IPAddress.Loopback)))
                 await Task.Delay(50, cancellationToken);
         }

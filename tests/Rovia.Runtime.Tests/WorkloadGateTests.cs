@@ -16,6 +16,18 @@ public sealed class WorkloadGateTests
         new(alias, stream, "ok", 200, 1, 10, ms, stream ? 42 : null, ms+42, 3, stream ? 3 : 1, true);
 
     [Fact]
+    public async Task ChangedSharedRouteDiscardsEvenAFullySuccessfulTrial()
+    {
+        WorkloadGate gate = new(Plan, Targets, (_, alias, stream, _) => Task.FromResult(Reply(alias, stream, 125)));
+        var error = await Assert.ThrowsAsync<TaskRouteException>(() =>
+            gate.AcceptWhileCurrentAsync(Proxy, _ => Task.FromResult(false), default));
+        Assert.Equal("route_changed", error.Code);
+        Assert.Empty(gate.Trials);
+        Assert.True(await gate.AcceptWhileCurrentAsync(Proxy, _ => Task.FromResult(true), default));
+        Assert.Single(gate.Trials);
+    }
+
+    [Fact]
     public async Task ConcurrentChecksRequireASingleSuitableCandidate()
     {
         int count = 0, candidate = 0;

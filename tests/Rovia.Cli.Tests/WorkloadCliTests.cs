@@ -13,6 +13,19 @@ public sealed class WorkloadCliTests
     }
 
     [Fact]
+    public async Task ActiveRequiresAnOwnedSharedHostAndCannotAlsoChooseAProfile()
+    {
+        using CliFixture cli = new();
+        Prepare(cli);
+        var response = await cli.JsonAsync(2, "preflight", "--active", "--workload", "code", "--dry-run");
+        Assert.Equal(OperatingSystem.IsWindows() ? "not_connected" : "unsupported_policy",
+            response.GetProperty("error").GetProperty("code").GetString());
+        var conflict = await cli.JsonAsync(2, "preflight", "--active", "--profile", "auto", "--workload", "code");
+        Assert.Equal("invalid_arguments", conflict.GetProperty("error").GetProperty("code").GetString());
+        Assert.False(Directory.Exists(Path.Combine(cli.DirectoryPath, "sessions")));
+    }
+
+    [Fact]
     public async Task ExplicitDiscoveryMapsSlotsWithoutDisclosingAddresses()
     {
         using CliFixture cli = new();

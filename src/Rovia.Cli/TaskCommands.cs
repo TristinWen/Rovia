@@ -35,15 +35,19 @@ internal static partial class RoviaCli
             TaskLaunch launch = request.Launch;
             WorkloadGate? gate = request.Gate;
             startup.CancelAfter(launch.Timeout);
+            var shared = request.Active ? await SharedStateAsync(dataDirectory, startup.Token) : null;
+            bool codexConflict = !checkOnly && !request.Active && TaskLaunch.IsCodex(launch.Executable) && SystemProxyPresent();
+            if (codexConflict && !launch.DryRun) throw new TaskRouteException("system_proxy_mismatch");
             string path = Path.Combine(dataDirectory, "nodes.json");
             string routingPath = Path.Combine(dataDirectory, "routing.json");
             SingBoxOptions routing = CreateOptions(dataDirectory);
             // A rule matching the sampler differently from the client would invalidate its evidence.
-            if (gate is not null && routing.RoutingRules.Any(r => r.Action == RouteAction.Direct || r.ProcessNames.Count > 0))
+            if (gate is not null && (shared is { WorkloadCompatible: not true } ||
+                routing.RoutingRules.Any(r => r.Action == RouteAction.Direct || r.ProcessNames.Count > 0)))
                 throw new TaskRouteException("unsupported_policy");
             bool hasPolicy = File.Exists(routingPath) || routing.RoutingRules.Count != 0;
             ProxyNode[] Resolve(IReadOnlyList<ProxyNode> nodes) => launch.Resolve(nodes, hasPolicy, AgentNodeId);
-            ProxyNode[] candidates = launch.DryRun
+            ProxyNode[] candidates = request.Active ? [] : launch.DryRun
                 ? Resolve(JsonNodeRepository.ReadRouteMetadata(path))
                 : JsonNodeRepository.ReadForLaunch(path, new WindowsCredentialProtector(), Resolve);
             startup.Token.ThrowIfCancellationRequested();
@@ -51,24 +55,28 @@ internal static partial class RoviaCli
             {
                 var plan = new
                 {
-                    mode = checkOnly ? "preflight" : "task",
+                    mode = request.Active ? "shared" : checkOnly ? "preflight" : "task",
+                    systemProxyConflict = codexConflict,
+                    launchAllowed = !codexConflict,
+                    changesSystemProxy = false,
                     workload = request.Plan?.Needs.Select((n, slot) => new { slot, n.FirstByteMs, n.MaxGapMs }),
-                    candidateLimit = gate is null ? candidates.Length : Math.Min(candidates.Length, WorkloadGate.CandidateLimit),
+                    candidateLimit = request.Active ? 1 : gate is null ? candidates.Length : Math.Min(candidates.Length, WorkloadGate.CandidateLimit),
                     launchesChild = !checkOnly,
                     savesReceipt = gate is not null && !request.SkipHistory,
                     affectedApplications = checkOnly ? [] : new[] { "specified child and its proxy-aware descendants" },
-                    backend = candidates.Select(n => TaskLaunch.UsesXray(n) ? "Xray" : "sing-box").Distinct().ToArray(),
-                    dnsPolicy = TaskDnsPolicy(candidates, routing),
+                    backend = request.Active ? [shared!.BackendName] : candidates.Select(n => TaskLaunch.UsesXray(n) ? "Xray" : "sing-box").Distinct().ToArray(),
+                    dnsPolicy = request.Active ? "active host" : TaskDnsPolicy(candidates, routing),
                     routingRules = routing.RoutingRules.Count,
                     mayRouteDirect = routing.RoutingRules.Any(rule => rule.Action == RouteAction.Direct),
-                    requiredPermissions = checkOnly ? ["read saved route", "start backend", "verify egress and services"] : new[] { "read saved route", "start backend and child", "bind loopback", "verify HTTP egress" },
-                    undo = checkOnly ? "The temporary proxy stops after validation." : "Stop the child or press Ctrl+C. No system settings change.",
+                    requiredPermissions = request.Active ? new[] { "read active Rovia system proxy", "verify egress on the active route" } : checkOnly ? ["read saved route", "start backend", "verify egress and services"] : new[] { "read saved route", "start backend and child", "bind loopback", "verify HTTP egress" },
+                    undo = request.Active ? "The shared proxy remains connected." : checkOnly ? "The temporary proxy stops after validation." : "Stop the child or press Ctrl+C. No system settings change.",
                     coverage = TaskCoverage,
                     strict = false,
                     startupTimeoutMs = launch.Timeout.TotalMilliseconds
                 };
                 if (json)
                     return WriteAgentResult(operation, plan, operationId: operationId, state: "planned");
+                if (codexConflict) Console.WriteLine(AgentFailure("system_proxy_mismatch").Message);
                 Console.WriteLine($"Child only via {string.Join(" / ", plan.backend)}. {plan.dnsPolicy} {plan.coverage}");
                 Console.WriteLine($"Permissions: {string.Join(", ", plan.requiredPermissions)}. {plan.undo}");
                 return 0;
@@ -82,34 +90,42 @@ internal static partial class RoviaCli
             int exit;
             try
             {
-                await using TaskSessionHost host = new(sessions, sessionId, routing.DnsPolicy.ProxyRemoteQueries, lifetime);
+                await using TaskSessionHost host = new(sessions, sessionId, shared?.ProxyRemoteDns ?? routing.DnsPolicy.ProxyRemoteQueries, lifetime);
                 startup.Token.ThrowIfCancellationRequested();
                 if (!checkOnly) Console.Error.WriteLine($"Rovia task {sessionId}, operation {operationId}. {TaskCoverage}");
-                ProxyBackendRouter CreateTaskBackend(int port) => new(dataDirectory,
-                    routing with
-                    {
-                        ListenAddress = "127.0.0.1", ListenPort = port, WorkingDirectory = directory,
-                        Mode = SingBoxConnectionMode.SystemProxy, LogLevel = "error"
-                    },
-                    new XrayOptions { ListenPort = port, WorkingDirectory = directory, LogLevel = "error" });
-                if (launch.Automatic)
-                {
-                    MemoryNodeRepository snapshot = new();
-                    foreach (ProxyNode node in candidates)
-                        snapshot.Add(node);
-                    await using AdaptiveRouteEngine engine = new(snapshot, new HealthMonitor(new TcpNodeProbe()),
-                        new RouteScorer(), new RouteSelector(), new FailoverEngine(), CreateTaskBackend(0), new RoutingPolicy());
-                    candidates = (await engine.RankNodesAsync(startup.Token))
-                        .Where(row => row.Health.State != NodeHealthState.Offline).Select(row => row.Node).ToArray();
-                }
-                TaskRouteRunner runner = new(CreateTaskBackend, new MultiTargetEgressVerifier(new HttpEgressProbe()),
-                    host.ClearBackendConfigs);
-                if (gate is not null) candidates = candidates.Take(WorkloadGate.CandidateLimit).ToArray();
-                exit = await runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, route =>
+                void Ready(TaskRoute route)
                 {
                     startup.CancelAfter(Timeout.InfiniteTimeSpan);
                     host.Ready(route);
-                }, checkOnly: checkOnly, onLaunched: () => launched = true, workload: gate);
+                }
+                if (shared is not null)
+                    exit = await OnSharedRouteAsync(dataDirectory, shared, request, checkOnly, startup.Token, lifetime.Token,
+                        Ready, () => launched = true);
+                else
+                {
+                    ProxyBackendRouter CreateTaskBackend(int port) => new(dataDirectory,
+                        routing with
+                        {
+                            ListenAddress = "127.0.0.1", ListenPort = port, WorkingDirectory = directory,
+                            Mode = SingBoxConnectionMode.SystemProxy, LogLevel = "error"
+                        },
+                        new XrayOptions { ListenPort = port, WorkingDirectory = directory, LogLevel = "error" });
+                    if (launch.Automatic)
+                    {
+                        MemoryNodeRepository snapshot = new();
+                        foreach (ProxyNode node in candidates)
+                            snapshot.Add(node);
+                        await using AdaptiveRouteEngine engine = new(snapshot, new HealthMonitor(new TcpNodeProbe()),
+                            new RouteScorer(), new RouteSelector(), new FailoverEngine(), CreateTaskBackend(0), new RoutingPolicy());
+                        candidates = (await engine.RankNodesAsync(startup.Token))
+                            .Where(row => row.Health.State != NodeHealthState.Offline).Select(row => row.Node).ToArray();
+                    }
+                    TaskRouteRunner runner = new(CreateTaskBackend, new MultiTargetEgressVerifier(new HttpEgressProbe()),
+                        host.ClearBackendConfigs);
+                    if (gate is not null) candidates = candidates.Take(WorkloadGate.CandidateLimit).ToArray();
+                    exit = await runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, Ready,
+                        checkOnly: checkOnly, onLaunched: () => launched = true, workload: gate);
+                }
             }
             finally
             {
@@ -142,7 +158,7 @@ internal static partial class RoviaCli
             if (launched)
                 Console.Error.WriteLine("The child process started and may have completed work. Do not retry automatically.");
             if (saved.Storage != "off") Console.Error.WriteLine($"Rovia receipt {saved.Id ?? saved.Storage}.");
-            Console.Error.WriteLine($"Rovia task {operationId}: {code}.");
+            Console.Error.WriteLine($"Rovia task {operationId}: {code}. {AgentFailure(code).Message}");
             return code == "cancelled" ? 130 : 2;
         }
         finally { Console.CancelKeyPress -= cancel; }

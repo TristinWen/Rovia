@@ -45,6 +45,15 @@ public sealed class WorkloadGate
         return Publish(trial, token);
     }
 
+    /// <summary>Publish a shared-route trial only while the host still owns the same proxy.</summary>
+    public async Task<bool> AcceptWhileCurrentAsync(Uri endpoint, Func<CancellationToken, Task<bool>> current,
+        CancellationToken token)
+    {
+        WorkloadTrial trial = await MeasureAsync(endpoint, token);
+        if (!await current(token)) throw new TaskRouteException("route_changed");
+        return Publish(trial, token);
+    }
+
     // A managed backend can exit while services are being sampled. Keep the trial local until
     // the runner has revalidated its identity, including for a negative workload decision.
     internal bool Publish(WorkloadTrial trial, CancellationToken token)
