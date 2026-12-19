@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 
@@ -23,21 +25,25 @@ public static class RuntimePreflight
 
     public static bool StopOrphanedBackend(RuntimeState? state)
     {
-        if (state is null || state.IsRunning || state.BackendProcessId is not int processId)
+        if (state is not { IsRunning: false, BackendProcessId: int processId, BackendStartedUtcTicks: > 0 } ||
+            processId <= 0 || processId == Environment.ProcessId || processId == state.ProcessId)
             return false;
         try
         {
-            using System.Diagnostics.Process process = System.Diagnostics.Process.GetProcessById(processId);
-            bool recognized = process.ProcessName.Equals("sing-box", StringComparison.OrdinalIgnoreCase)
-                              || process.ProcessName.Equals("xray", StringComparison.OrdinalIgnoreCase);
-            if (!recognized)
+            using Process process = Process.GetProcessById(processId);
+            // Retain the native Windows handle across identity validation and termination.
+            if (OperatingSystem.IsWindows())
+                _ = process.SafeHandle;
+            if (process.HasExited || !state.MatchesBackend(process.Id, process.ProcessName, process.StartTime.ToUniversalTime().Ticks))
                 return false;
-            process.Kill(true);
-            process.WaitForExit(5000);
-            return true;
+            process.Kill();
+            return process.WaitForExit(5000);
         }
-        catch (ArgumentException) { return false; }
-        catch (InvalidOperationException) { return false; }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception or
+                                      UnauthorizedAccessException or NotSupportedException or IOException)
+        {
+            return false;
+        }
     }
 
     public static int DeleteGeneratedConfigs(string runtimeDirectory)

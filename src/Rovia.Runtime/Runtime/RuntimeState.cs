@@ -10,6 +10,7 @@ public sealed record RuntimeState
     public string?           RoutePolicy     { get; init; }
     public int               ProcessId       { get; init; }
     public int?              BackendProcessId { get; init; }
+    public long?             BackendStartedUtcTicks { get; init; }
     public string?           BackendName      { get; init; }
     public string?           TrafficMode      { get; init; }
     public bool?             ProxyRemoteDns   { get; init; }
@@ -23,4 +24,11 @@ public sealed record RuntimeState
     public double?           ProxyLatencyMs  { get; init; }
     public double?           DownloadMbps    { get; init; }
     public DateTimeOffset?   PerformanceAt   { get; init; }
+
+    /// <summary>Rejects missing creation evidence and recycled IDs, including a new copy of the same backend.</summary>
+    public bool MatchesBackend(int processId, string processName, long startedUtcTicks) =>
+        processId > 0 && BackendProcessId == processId && startedUtcTicks > 0 && BackendStartedUtcTicks == startedUtcTicks &&
+        string.Equals(BackendName, processName, StringComparison.OrdinalIgnoreCase) &&
+        (string.Equals(processName, "sing-box", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(processName, "xray", StringComparison.OrdinalIgnoreCase));
 }

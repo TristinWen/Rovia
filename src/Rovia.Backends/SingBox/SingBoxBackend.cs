@@ -13,6 +13,7 @@ public sealed class SingBoxBackend(
 {
     private readonly BackendReadinessProbe _readinessProbe = readinessProbe ?? new();
     private Process? _process;
+    private long? _processStartedUtcTicks;
     private string? _nodeId;
     private string? _lastError;
 
@@ -47,6 +48,7 @@ public sealed class SingBoxBackend(
         {
             if (!_process.Start())
                 throw new InvalidOperationException("Unable to start sing-box.");
+            _processStartedUtcTicks = BackendProcessIdentity.CaptureStartedUtcTicks(_process);
             _process.BeginErrorReadLine();
             _process.BeginOutputReadLine();
             await _readinessProbe.WaitAsync(options.ListenAddress, options.ListenPort,
@@ -77,6 +79,7 @@ public sealed class SingBoxBackend(
             catch (InvalidOperationException) { }
             _process.Dispose();
             _process = null;
+            _processStartedUtcTicks = null;
             _nodeId  = null;
         }
         finally { DeleteRuntimeConfig(); }
@@ -94,6 +97,7 @@ public sealed class SingBoxBackend(
         BackendStatus status = new(running, running ? _process!.Id : null, _nodeId,
             running ? new Uri($"socks5://{options.ListenAddress}:{options.ListenPort}") : null, _lastError, "sing-box")
         {
+            ProcessStartedUtcTicks = running ? _processStartedUtcTicks : null,
             ProxyRemoteDns = running ? options.DnsPolicy.ProxyRemoteQueries : null
         };
         return Task.FromResult(status);

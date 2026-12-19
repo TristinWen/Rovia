@@ -21,6 +21,22 @@ public sealed class RuntimeSessionTests : IDisposable
     }
 
     [Fact]
+    public void BackendCreationEvidence_FollowsThePublishedChildAndClearsOnStop()
+    {
+        const long first = 639_000_000_000_000_000;
+        _session.PublishRoute(_first, _backend with { BackendName = "Xray", ProcessStartedUtcTicks = first }, "Connected.");
+        Assert.True(_store.Read()!.MatchesBackend(123, "xray", first));
+        _session.PublishRoute(_second, _backend with { BackendName = "Xray", ProcessStartedUtcTicks = first + 1 }, "Replaced.");
+        Assert.False(_store.Read()!.MatchesBackend(123, "xray", first));
+        Assert.True(_session.Read().MatchesBackend(123, "xray", first + 1));
+        _session.PublishRoute(_first, _backend, "No process evidence.");
+        Assert.Null(_store.Read()!.BackendStartedUtcTicks);
+        _session.PublishRoute(_first, _backend with { ProcessStartedUtcTicks = first }, "Reconnected.");
+        _session.Stop("Stopped.");
+        Assert.Null(_store.Read()!.BackendStartedUtcTicks);
+    }
+
+    [Fact]
     public void RouteSwitch_PublishesOnlyTheActiveBackendDnsPolicy()
     {
         _session.PublishRoute(_first, _backend with { ProxyRemoteDns = true }, "Connected.");

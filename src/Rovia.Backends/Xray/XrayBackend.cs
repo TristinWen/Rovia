@@ -13,6 +13,7 @@ public sealed class XrayBackend(
 {
     private readonly BackendReadinessProbe _readinessProbe = readinessProbe ?? new();
     private Process? _process;
+    private long?    _processStartedUtcTicks;
     private string?  _nodeId;
     private string?  _lastError;
 
@@ -44,6 +45,7 @@ public sealed class XrayBackend(
         {
             if (!_process.Start())
                 throw new InvalidOperationException("Unable to start Xray.");
+            _processStartedUtcTicks = BackendProcessIdentity.CaptureStartedUtcTicks(_process);
             _process.BeginErrorReadLine();
             _process.BeginOutputReadLine();
             await _readinessProbe.WaitAsync(options.ListenAddress, options.ListenPort,
@@ -74,6 +76,7 @@ public sealed class XrayBackend(
             catch (InvalidOperationException) { }
             _process.Dispose();
             _process = null;
+            _processStartedUtcTicks = null;
             _nodeId  = null;
         }
         finally { DeleteRuntimeConfig(); }
@@ -89,7 +92,10 @@ public sealed class XrayBackend(
     {
         bool running         = _process is { HasExited: false };
         BackendStatus status = new(running, running ? _process!.Id : null, _nodeId,
-            running ? new Uri($"http://{options.ListenAddress}:{options.ListenPort}") : null, _lastError, "Xray");
+            running ? new Uri($"http://{options.ListenAddress}:{options.ListenPort}") : null, _lastError, "Xray")
+        {
+            ProcessStartedUtcTicks = running ? _processStartedUtcTicks : null
+        };
         return Task.FromResult(status);
     }
 
