@@ -9,6 +9,7 @@ public sealed record RuntimeState
     public bool              Switching       { get; init; }
     public string?           RoutePolicy     { get; init; }
     public int               ProcessId       { get; init; }
+    public long?             HostStartedUtcTicks { get; init; }
     public int?              BackendProcessId { get; init; }
     public long?             BackendStartedUtcTicks { get; init; }
     public string?           BackendName      { get; init; }
@@ -28,7 +29,8 @@ public sealed record RuntimeState
     /// <summary>Reject samples spanning an in-progress switch or a restarted backend on the same endpoint.</summary>
     public bool SameMeasurementRoute(RuntimeState? current) =>
         IsRunning && !Switching && current is { IsRunning: true, Switching: false } &&
-        ProcessId == current.ProcessId && StartedAt == current.StartedAt && NodeId == current.NodeId &&
+        ProcessId == current.ProcessId && HostStartedUtcTicks == current.HostStartedUtcTicks &&
+        StartedAt == current.StartedAt && NodeId == current.NodeId &&
         BackendProcessId == current.BackendProcessId && BackendStartedUtcTicks == current.BackendStartedUtcTicks &&
         LocalEndpoint == current.LocalEndpoint;
 

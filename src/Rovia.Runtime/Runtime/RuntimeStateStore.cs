@@ -14,7 +14,7 @@ public sealed class RuntimeStateStore(string path)
         // Desktop polling must not block the host's atomic file replacement on Windows.
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         RuntimeState? state = JsonSerializer.Deserialize<RuntimeState>(stream, JsonOptions);
-        if (state is { IsRunning: true } && !IsProcessAlive(state.ProcessId))
+        if (state is { IsRunning: true } && !IsProcessAlive(state.ProcessId, state.HostStartedUtcTicks))
             return state with { IsRunning = false, UpdatedAt = DateTimeOffset.UtcNow, LastMessage = "Runtime process is no longer running." };
         return state;
     }
@@ -36,13 +36,21 @@ public sealed class RuntimeStateStore(string path)
         }
     }
 
-    private static bool IsProcessAlive(int processId)
+    private static bool IsProcessAlive(int processId, long? startedUtcTicks)
     {
         try
         {
             using System.Diagnostics.Process process = System.Diagnostics.Process.GetProcessById(processId);
-            return !process.HasExited;
+            // A different process may occupy a dead host's PID. Legacy snapshots have no creation time.
+            return !process.HasExited &&
+                   (startedUtcTicks is null || process.StartTime.ToUniversalTime().Ticks == startedUtcTicks);
         }
         catch (ArgumentException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            // Access denial does not prove a host exited. Refuse recovery if ownership is uncertain.
+            throw new IOException("Unable to verify the runtime process.", error);
+        }
     }
 }

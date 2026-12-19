@@ -6,8 +6,15 @@ namespace Rovia.Runtime.Runtime;
 /// <summary>Publishes consistent route snapshots and discards measurements from a previous connection.</summary>
 public sealed class RuntimeSession(RuntimeStateStore store, string trafficMode, Func<FailoverState> failoverState)
 {
+    private static readonly long HostCreationTicks = GetHostStartTime();
     private readonly object _gate = new();
     private RuntimeState _current = new();
+
+    private static long GetHostStartTime()
+    {
+        using var host = System.Diagnostics.Process.GetCurrentProcess();
+        return host.StartTime.ToUniversalTime().Ticks;
+    }
 
     public RuntimeState Read() => Volatile.Read(ref _current) with
     {
@@ -26,6 +33,7 @@ public sealed class RuntimeSession(RuntimeStateStore store, string trafficMode, 
             {
                 IsRunning        = true,
                 ProcessId        = Environment.ProcessId,
+                HostStartedUtcTicks = HostCreationTicks,
                 BackendProcessId = backend.ProcessId,
                 BackendStartedUtcTicks = backend.ProcessStartedUtcTicks,
                 BackendName      = backend.BackendName,

@@ -65,6 +65,8 @@ public sealed class RuntimeSessionTests : IDisposable
         await _session.MeasureAsync(probe, CancellationToken.None);
         RuntimeState initial = _store.Read()!;
         Assert.True(initial.IsRunning);
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        Assert.Equal(process.StartTime.ToUniversalTime().Ticks, initial.HostStartedUtcTicks);
         Assert.Equal("tun", initial.TrafficMode);
         Assert.Equal(12, initial.ProxyLatencyMs);
         Assert.Equal(7, initial.DownloadMbps);
@@ -72,6 +74,7 @@ public sealed class RuntimeSessionTests : IDisposable
         _session.PublishRoute(_second, _backend with { ProcessId = 456, NodeId = "b" }, "Switched.");
         RuntimeState switched = _store.Read()!;
         Assert.Equal(initial.StartedAt, switched.StartedAt);
+        Assert.Equal(initial.HostStartedUtcTicks, switched.HostStartedUtcTicks);
         Assert.Equal("b", switched.NodeId);
         Assert.Equal(456, switched.BackendProcessId);
         Assert.Equal("Switched.", switched.LastMessage);
