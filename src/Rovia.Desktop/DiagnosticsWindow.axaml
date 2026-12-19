@@ -1,0 +1,118 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Rovia.Desktop" x:Class="Rovia.Desktop.DiagnosticsWindow"
+        Width="826" Height="728" MinWidth="690" MinHeight="530" WindowStartupLocation="CenterOwner"
+        Icon="avares://Rovia.Desktop/Assets/rovia.ico" ShowInTaskbar="False">
+  <Window.Styles>
+    <Style Selector="TextBlock.caption">
+      <Setter Property="Foreground" Value="#A4BAD4"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style Selector="TextBlock.measure">
+      <Setter Property="FontSize" Value="20"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="0,4,0,0"/>
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Grid ColumnDefinitions="*,Auto,Auto" Margin="26,20,26,16" ColumnSpacing="12">
+      <TextBlock x:Name="Heading" FontWeight="SemiBold" FontSize="23" VerticalAlignment="Center"/>
+      <Border Grid.Column="1" Background="#15263B" CornerRadius="14" Padding="12,6" VerticalAlignment="Center">
+        <TextBlock x:Name="ConnectionMode" Foreground="#A8C9ED" FontSize="13"/>
+      </Border>
+      <Button x:Name="RefreshButton" Grid.Column="2" Classes="flat" Click="RefreshClicked" Padding="6">
+        <Path Stroke="#ADD1F5" StrokeThickness="1.6" Data="M17,7 A8,8 0 1 0 17,13 M17,1 L17,7 L11,7" Width="20" Height="20"/>
+      </Button>
+    </Grid>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="14" Margin="24,0,24,4">
+        <Border Classes="panel" Padding="20,14,20,16">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <Path Data="M1,12 H6 L10,2 L15,20 L19,8 L22,12 H27" Stroke="#69DFFF" StrokeThickness="1.8"
+                    Width="28" Height="22" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" x:Name="ServiceTitle" Classes="title"/>
+              <Button Grid.Column="2" x:Name="EditButton" Classes="flat" Click="EditClicked" Foreground="#85DEFF"/>
+            </Grid>
+            <Grid x:Name="TargetBar" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="15">
+              <ComboBox x:Name="Aliases" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+              <CheckBox Grid.Column="1" x:Name="StreamChoice" IsChecked="True" VerticalAlignment="Center"/>
+              <Button Grid.Column="2" x:Name="RunService" Click="ServiceClicked" Classes="primary" Padding="18,10"/>
+            </Grid>
+            <StackPanel x:Name="Editor" IsVisible="False" Spacing="8">
+              <Grid ColumnDefinitions="155,*,Auto" ColumnSpacing="10">
+                <TextBox x:Name="AliasInput" MaxLength="48"/>
+                <TextBox Grid.Column="1" x:Name="UrlInput" MaxLength="2048" Watermark="https://health.example.org/ready"/>
+                <Button Grid.Column="2" x:Name="SaveButton" Click="SaveClicked" Classes="primary" Padding="17,10"/>
+              </Grid>
+              <TextBlock x:Name="EditorHelp" Classes="caption"/>
+            </StackPanel>
+            <Border Background="#0D1726" CornerRadius="10" Padding="17,13">
+              <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
+                <StackPanel>
+                  <TextBlock x:Name="ConnectLabel" Classes="caption"/>
+                  <TextBlock x:Name="ConnectValue" Classes="measure" Text="—"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1">
+                  <TextBlock x:Name="HeadersLabel" Classes="caption"/>
+                  <TextBlock x:Name="HeadersValue" Classes="measure" Text="—"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock x:Name="FirstLabel" Classes="caption"/>
+                  <TextBlock x:Name="FirstValue" Classes="measure" Foreground="#74E7E0" Text="—"/>
+                </StackPanel>
+                <StackPanel Grid.Column="3">
+                  <TextBlock x:Name="GapLabel" Classes="caption"/>
+                  <TextBlock x:Name="GapValue" Classes="measure" Text="—"/>
+                </StackPanel>
+              </Grid>
+            </Border>
+            <TextBlock x:Name="ServiceStatus" Classes="subtle" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+        <Border Classes="panel" Padding="20,14,20,16">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <Path Data="M11,1 L20,5 V11 Q20,18 11,23 Q2,18 2,11 V5 Z M7,11 L10,14 L16,8"
+                    Stroke="#74E7E0" StrokeThickness="1.7" Width="23" Height="25" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" x:Name="PrivacyTitle" Classes="title"/>
+              <Button Grid.Column="2" x:Name="RunPrivacy" Click="PrivacyClicked" IsEnabled="False"/>
+            </Grid>
+            <TextBlock x:Name="PrivacyStatus" Classes="subtle" TextWrapping="Wrap"/>
+            <ItemsControl x:Name="Observations">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:DiagnosticRow">
+                  <Border BorderBrush="#253349" BorderThickness="0,1,0,0" Padding="3,8">
+                    <Grid ColumnDefinitions="92,150,*,Auto" ColumnSpacing="8">
+                      <TextBlock Text="{Binding Path}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Via}" Classes="subtle" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Column="2" Text="{Binding Detail}" Classes="caption" VerticalAlignment="Center"/>
+                      <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Ellipse Fill="{Binding Accent}" Width="7" Height="7" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding Outcome}" Foreground="{Binding Accent}" FontSize="13" FontWeight="Medium"/>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Background="#25232A" CornerRadius="8" Padding="12,9">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
+                <Path Stroke="#EDBF82" StrokeThickness="1.4" Data="M9,1 L17,16 H1 Z M9,6 V10 M9,12 V14"
+                      Width="19" Height="18" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" x:Name="Disclosure" Classes="caption" Foreground="#E4CBA8"/>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+    <Grid Grid.Row="2" Margin="26,12,26,16" ColumnDefinitions="*,Auto" ColumnSpacing="14">
+      <StackPanel VerticalAlignment="Center" Spacing="5">
+        <TextBlock x:Name="Footer" Classes="subtle" TextWrapping="Wrap"/>
+        <ProgressBar x:Name="ActivityBar" IsVisible="False" IsIndeterminate="True" Height="3" Foreground="#69DFFF"/>
+      </StackPanel>
+      <Button Grid.Column="1" x:Name="CloseButton" Click="CloseClicked" IsCancel="True" MinWidth="90"/>
+    </Grid>
+  </Grid>
+</Window>
