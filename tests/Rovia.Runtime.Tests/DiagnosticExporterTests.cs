@@ -16,9 +16,12 @@ public sealed class DiagnosticExporterTests
         {
             new RuntimeStateStore(Path.Combine(directory, "runtime-state.json")).Write(new RuntimeState
             {
-                NodeId = "private-id", NodeName = "private-name", LastMessage = "healthy"
+                NodeId = "private-id", NodeName = "private-name", LastMessage = "canary-token", LocalEndpoint = "canary-token", BackendName = "canary-token"
             });
-            new RuntimeLog(Path.Combine(directory, "logs")).Write("Information", "test", "safe message");
+            string logs = Path.Combine(directory, "logs");
+            new RuntimeLog(logs).Write("canary-token", "runtime.connected", "canary-token");
+            Assert.DoesNotContain("canary-token", File.ReadAllText(Path.Combine(logs, "rovia.jsonl")));
+            File.WriteAllText(Path.Combine(logs, "rovia.jsonl.1"), """{"Event":"canary-token","Message":"canary-token"}""");
 
             DiagnosticExporter.Export(directory, output);
 
@@ -28,6 +31,12 @@ public sealed class DiagnosticExporterTests
             string state = reader.ReadToEnd();
             Assert.DoesNotContain("private-id", state);
             Assert.DoesNotContain("private-name", state);
+            foreach (var entry in archive.Entries)
+            {
+                using StreamReader content = new(entry.Open());
+                Assert.DoesNotContain("canary-token", content.ReadToEnd());
+            }
+            Assert.Throws<IOException>(() => DiagnosticExporter.Export(directory, output));
         }
         finally
         {

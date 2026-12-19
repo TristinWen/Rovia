@@ -11,7 +11,7 @@ public static class DiagnosticExporter
     {
         string fullDestination = Path.GetFullPath(destinationPath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullDestination)!);
-        using FileStream stream = File.Create(fullDestination);
+        using FileStream stream = new(fullDestination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         using ZipArchive archive = new(stream, ZipArchiveMode.Create);
         AddEnvironment(archive);
         AddState(archive, Path.Combine(dataDirectory, "runtime-state.json"));
@@ -39,14 +39,41 @@ public static class DiagnosticExporter
             return;
         ZipArchiveEntry entry = archive.CreateEntry("runtime-state.json");
         using StreamWriter writer = new(entry.Open());
-        writer.Write(JsonSerializer.Serialize(state with { NodeId = null, NodeName = null }, new JsonSerializerOptions { WriteIndented = true }));
+        writer.Write(JsonSerializer.Serialize(new
+        {
+            state.IsRunning, state.StartedAt, state.UpdatedAt, state.FailoverState,
+            state.ProxyLatencyMs, state.DownloadMbps, state.PerformanceAt,
+            Mode = state.TrafficMode is "system-proxy" or "tun" ? state.TrafficMode : "unknown",
+            Backend = state.BackendName is "sing-box" or "Xray" ? state.BackendName : "unknown"
+        }));
     }
 
     private static void AddLogs(ZipArchive archive, string logDirectory)
     {
         if (!Directory.Exists(logDirectory))
             return;
-        foreach (string path in Directory.EnumerateFiles(logDirectory, "rovia.jsonl*"))
-            archive.CreateEntryFromFile(path, $"logs/{Path.GetFileName(path)}");
+        // Older logs include free-form messages. Aggregate only known event names.
+        Dictionary<string, int> counts = new(StringComparer.Ordinal);
+        foreach (string path in Directory.EnumerateFiles(logDirectory, "rovia.jsonl*").Take(8))
+        {
+            if (new FileInfo(path).Length > 2_097_152)
+                continue;
+            using StreamReader lines = new(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            while (lines.ReadLine() is { } line)
+            {
+                try
+                {
+                    using JsonDocument doc = JsonDocument.Parse(line);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                        !doc.RootElement.TryGetProperty("Event", out var item) || item.ValueKind != JsonValueKind.String)
+                        continue;
+                    string key = RuntimeLog.SafeEvent(item.GetString());
+                    counts[key] = counts.GetValueOrDefault(key) + 1;
+                }
+                catch (JsonException) { /* Ignore incomplete entries during rotation. */ }
+            }
+        }
+        using StreamWriter writer = new(archive.CreateEntry("logs/event-counts.json").Open());
+        writer.Write(JsonSerializer.Serialize(counts));
     }
 }

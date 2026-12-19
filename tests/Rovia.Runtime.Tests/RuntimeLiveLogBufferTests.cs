@@ -5,6 +5,18 @@ namespace Rovia.Runtime.Tests;
 /// <summary>Validates bounded transient backend logs and secret redaction.</summary>
 public sealed class RuntimeLiveLogBufferTests
 {
+    [Theory]
+    [InlineData("trojan://canary@node.example:443#demo")]
+    [InlineData("https://user:canary@example.org/canary")]
+    [InlineData("Authorization: Bearer canary")]
+    [InlineData("password=canary")]
+    public void RedactsCredentials(string text)
+    {
+        RuntimeLiveLogBuffer buffer = new();
+        buffer.Add("canary", text);
+        Assert.DoesNotContain("canary", Assert.Single(buffer.Snapshot()).ToString());
+    }
+
     [Fact]
     public void Snapshot_RedactsSecretsAndKeepsNewestEntries()
     {
