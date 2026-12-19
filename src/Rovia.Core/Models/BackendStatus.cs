@@ -7,4 +7,8 @@ public sealed record BackendStatus(
     string? NodeId,
     Uri? LocalEndpoint,
     string? Error = null,
-    string? BackendName = null);
+    string? BackendName = null)
+{
+    /// <summary>Active remote resolver routing, if exposed by the backend.</summary>
+    public bool? ProxyRemoteDns { get; init; }
+}

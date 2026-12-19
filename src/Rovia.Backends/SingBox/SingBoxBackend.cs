@@ -92,7 +92,10 @@ public sealed class SingBoxBackend(
     {
         bool running = _process is { HasExited: false };
         BackendStatus status = new(running, running ? _process!.Id : null, _nodeId,
-            running ? new Uri($"socks5://{options.ListenAddress}:{options.ListenPort}") : null, _lastError, "sing-box");
+            running ? new Uri($"socks5://{options.ListenAddress}:{options.ListenPort}") : null, _lastError, "sing-box")
+        {
+            ProxyRemoteDns = running ? options.DnsPolicy.ProxyRemoteQueries : null
+        };
         return Task.FromResult(status);
     }
 

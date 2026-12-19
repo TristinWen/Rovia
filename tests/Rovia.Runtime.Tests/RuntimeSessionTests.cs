@@ -21,6 +21,16 @@ public sealed class RuntimeSessionTests : IDisposable
     }
 
     [Fact]
+    public void RouteSwitch_PublishesOnlyTheActiveBackendDnsPolicy()
+    {
+        _session.PublishRoute(_first, _backend with { ProxyRemoteDns = true }, "Connected.");
+        Assert.True(_store.Read()!.ProxyRemoteDns);
+        _session.PublishRoute(_second, _backend, "Switched.");
+        Assert.Null(_session.Read().ProxyRemoteDns);
+        Assert.Null(_store.Read()!.ProxyRemoteDns);
+    }
+
+    [Fact]
     public void UnavailableBackend_DoesNotPublishReadyState()
     {
         Assert.Throws<InvalidOperationException>(() =>

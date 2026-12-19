@@ -24,10 +24,16 @@ using Rovia.Runtime.Runtime;
 return await RoviaCli.RunAsync(args);
 
 /// <summary>Provides the command-line validation host for Rovia Core.</summary>
-internal static class RoviaCli
+internal static partial class RoviaCli
 {
     public static async Task<int> RunAsync(string[] args)
     {
+        if (await TryExtensionAsync(args) is int exitCode)
+            return exitCode;
+        if (args.Contains("--json") || args.Contains("--dry-run") || args.Contains("--wait") || args.Contains("--operation-id") ||
+            args.FirstOrDefault()?.Equals("capabilities", StringComparison.OrdinalIgnoreCase) == true)
+            return await RunAgentCommandAsync(args);
+
         if (args.Length == 0 || args[0] is "help" or "--help" or "-h")
         {
             PrintUsage();
@@ -186,7 +192,7 @@ internal static class RoviaCli
         return 0;
     }
 
-    private static async Task<int> LaunchHostAsync(string[] args, string dataDirectory, bool automatic)
+    private static async Task<int> LaunchHostAsync(string[] args, string dataDirectory, bool automatic, bool quiet = false)
     {
         if (!automatic)
             RequireArguments(args, 2, "connect requires a node identifier.");
@@ -216,9 +222,10 @@ internal static class RoviaCli
         string statePath        = Path.Combine(dataDirectory, "runtime-state.json");
         while (DateTimeOffset.UtcNow < deadline)
         {
-            if (new RuntimeStateStore(statePath).Read() is { IsRunning: true } state)
+            if (new RuntimeStateStore(statePath).Read() is { IsRunning: true } state && state.ProcessId == process.Id)
             {
-                Console.WriteLine($"connected {state.NodeName} via {state.LocalEndpoint}");
+                if (!quiet)
+                    Console.WriteLine($"connected {state.NodeName} via {state.LocalEndpoint}");
                 return 0;
             }
             if (process.HasExited)
@@ -658,6 +665,10 @@ internal static class RoviaCli
 
     private static void PrintUsage() => Console.WriteLine("""
         Rovia CLI
+          rovia capabilities --json
+          rovia <command> --json
+          rovia connect <node-id> --dry-run --json
+          rovia disconnect --wait --json
           rovia import --stdin | <share-link>  (VLESS, Trojan, VMess, Shadowsocks)
           rovia list
           rovia remove <node-id>

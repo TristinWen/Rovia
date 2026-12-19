@@ -1,0 +1,140 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Rovia.Runtime.Runtime;
+
+internal static partial class RoviaCli
+{
+    private const int AgentSchemaVersion = 1;
+    private static readonly JsonSerializerOptions AgentJson = new(JsonSerializerDefaults.Web);
+    private static readonly string[] AgentOperations =
+    [
+        "capabilities", "status", "list", "rank", "probe", "history", "speed-test", "diagnose",
+        "connect", "connect-auto", "disconnect"
+    ];
+
+    /// <summary>Stable error categories that never carry exception text or caller input.</summary>
+    private sealed record AgentError(string Code, string Message, bool Retryable);
+
+    /// <summary>Machine-readable result, independent of the Desktop runtime protocol.</summary>
+    private sealed record AgentReply(int SchemaVersion, string Operation, string OperationId, string? SessionId,
+        string State, object? Result, AgentError? Error);
+
+    private static AgentError AgentFailure(string code) => code switch
+    {
+        "invalid_arguments"     => new(code, "Check command arguments and flags.", false),
+        "unsupported_operation" => new(code, "Use capabilities to list supported operations.", false),
+        "invalid_configuration" => new(code, "Check the saved configuration.", false),
+        "access_denied"         => new(code, "Check local storage permissions.", false),
+        "not_connected"         => new(code, "Connect a route first.", false),
+        "already_connected"     => new(code, "Review the current session before changing routes.", false),
+        "no_nodes"              => new(code, "Add a route first.", false),
+        "node_not_found"        => new(code, "Refresh the route list and check the identifier.", false),
+        "timeout"               => new(code, "The operation timed out. Check status before retrying.", true),
+        "busy"                  => new(code, "A measurement is in progress. Wait before retrying.", true),
+        "measurement_failed"    => new(code, "No new measurement is available.", true),
+        "diagnosis_failed"      => new(code, "No diagnostic target was reachable.", true),
+        "connection_failed"     => new(code, "The requested connection could not be established.", false),
+        "unavailable"           => new(code, "Local data or runtime control is unavailable.", true),
+        _                       => new("operation_failed", "The operation could not be completed.", false)
+    };
+
+    private static AgentReply AgentResult(string operation, object? result = null, string? sessionId = null,
+        string? errorCode = null, string? operationId = null, string? state = null) =>
+        new(AgentSchemaVersion, operation, operationId ?? Guid.NewGuid().ToString("N"), sessionId,
+            state ?? (errorCode is null ? "ok" : "error"), result, errorCode is null ? null : AgentFailure(errorCode));
+
+    private static int WriteAgentResult(string operation, object? result = null, string? sessionId = null,
+        string? errorCode = null, string? operationId = null, string? state = null) =>
+        WriteAgentReply(AgentResult(operation, result, sessionId, errorCode, operationId, state));
+
+    private static int WriteAgentReply(AgentReply reply)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(reply, AgentJson));
+        return reply.Error is null ? 0 : 2;
+    }
+
+    private static object AgentCapabilities() => new
+    {
+        operations = AgentOperations.Concat(["import", "subscription-add"]).ToArray(),
+        dryRun = new[] { "import", "subscription-add", "connect", "connect-auto", "disconnect" },
+        wait = new[] { "disconnect" },
+        desktopProtocol = RuntimeProtocol.Version,
+        modes = new[]
+        {
+            new { backend = "sing-box", trafficMode = "system-proxy", customRouting = true },
+            new { backend = "sing-box", trafficMode = "tun", customRouting = true },
+            new { backend = "xray", trafficMode = "system-proxy", customRouting = false }
+        },
+        externalRequests = new[] { "rank", "probe", "diagnose", "speed-test", "connect", "connect-auto" }
+    };
+
+    private static async Task<int> RunAgentCommandAsync(string[] args)
+    {
+        if (!TryReadAgentOperationId(args, out args, out string? operationId))
+            return WriteAgentResult("unknown", errorCode: "invalid_arguments");
+        string[] positional = args.Where(arg => !arg.StartsWith("--", StringComparison.Ordinal)).ToArray();
+        string operation = positional.FirstOrDefault()?.ToLowerInvariant() ?? "";
+        if (!AgentOperations.Contains(operation))
+            return WriteAgentResult("unknown", errorCode: "unsupported_operation", operationId: operationId);
+
+        bool dryRun = args.Contains("--dry-run");
+        bool wait = args.Contains("--wait");
+        int flags = (args.Contains("--json") ? 1 : 0) + (dryRun ? 1 : 0) + (wait ? 1 : 0);
+        if (args.Length != positional.Length + flags || positional.Length != (operation == "connect" ? 2 : 1) ||
+            dryRun && operation is not ("connect" or "connect-auto" or "disconnect") || wait && operation != "disconnect")
+            return WriteAgentResult(operation, errorCode: "invalid_arguments", operationId: operationId);
+
+        AgentReply reply = await ExecuteAgentAsync(operation, positional.ElementAtOrDefault(1), dryRun, wait);
+        return WriteAgentReply(operationId is null ? reply : reply with { OperationId = operationId });
+    }
+
+    private static bool TryReadAgentOperationId(string[] args, out string[] remaining, out string? operationId)
+    {
+        remaining = args;
+        operationId = null;
+        int index = Array.IndexOf(args, "--operation-id");
+        if (index < 0)
+            return true;
+        if (index + 1 >= args.Length || Array.LastIndexOf(args, "--operation-id") != index ||
+            !Guid.TryParseExact(args[index + 1], "N", out Guid id) && !Guid.TryParseExact(args[index + 1], "D", out id))
+            return false;
+        remaining = [.. args[..index], .. args[(index + 2)..]];
+        operationId = id.ToString("N");
+        return true;
+    }
+
+    // Callers must validate the operation against their own allowlist. MCP has a smaller, read-only set.
+    private static async Task<AgentReply> ExecuteAgentAsync(string operation, string? nodeId = null,
+        bool dryRun = false, bool wait = false)
+    {
+        try
+        {
+            string directory = Environment.GetEnvironmentVariable("ROVIA_DATA_DIR")
+                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rovia");
+            return operation switch
+            {
+                "capabilities" => AgentResult(operation, AgentCapabilities()),
+                "list"         => AgentResult(operation, AgentList(directory)),
+                "history"      => AgentResult(operation, AgentHistory(directory)),
+                "probe" or "rank" => await AgentMeasureRoutesAsync(operation, directory),
+                "connect" or "connect-auto" => await AgentConnectAsync(operation, directory, nodeId, dryRun),
+                "status" or "speed-test" or "diagnose" or "disconnect" =>
+                    await AgentControlAsync(operation, directory, dryRun, wait),
+                _ => AgentResult("unknown", errorCode: "unsupported_operation")
+            };
+        }
+        catch (Exception error)
+        {
+            string code = error switch
+            {
+                UnauthorizedAccessException => "access_denied",
+                OperationCanceledException or TimeoutException => "timeout",
+                JsonException or CryptographicException or InvalidDataException or NotSupportedException => "invalid_configuration",
+                IOException => "unavailable",
+                InvalidOperationException when operation is "connect" or "connect-auto" => "connection_failed",
+                _ => "operation_failed"
+            };
+            return AgentResult(operation, errorCode: code);
+        }
+    }
+}
