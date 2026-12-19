@@ -10,6 +10,60 @@ using Rovia.Runtime.Tasks;
 
 namespace Rovia.Runtime.Tests;
 
+/// <summary>Confines synthetic environment values to one test at a time.</summary>
+[CollectionDefinition("Task launcher environment", DisableParallelization = true)]
+public sealed class LauncherEnvironmentCollection { }
+
+[Collection("Task launcher environment")]
+public sealed class TaskLaunchIdentityTests
+{
+    [Theory]
+    [InlineData("codex", true)]
+    [InlineData("CODEX.Exe", true)]
+    [InlineData("tools/bin/coDeX", true)]
+    [InlineData("codex/other.exe", false)]
+    [InlineData("codex.exe.bak", false)]
+    [InlineData("codex-helper.exe", false)]
+    [InlineData("mycodex", false)]
+    [InlineData("codex.cmd", false)]
+    public void MatchesOnlyStandaloneCodexFileNames(string path, bool expected) =>
+        Assert.Equal(expected, TaskLaunch.IsCodex(path));
+
+    [Fact]
+    public void CodexDropsOnlyDesktopIdentityHintsOnWindows()
+    {
+        const string core = "CODEX_WINDOWS_REGISTERED_CORE";
+        const string family = "CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY";
+        const string policy = "CODEX_SANDBOX_NETWORK_DISABLED";
+        const string token = "CODEX_TEST_TOKEN";
+        string[] keys = [core, family, policy, token];
+        var saved = keys.ToDictionary(k => k, k => Environment.GetEnvironmentVariable(k));
+        try
+        {
+            foreach (string key in keys) Environment.SetEnvironmentVariable(key, "1");
+            var codex = TaskLaunch.Parse(["run", "--profile", "work", "--",
+                Path.Combine("tools", "Codex.EXE"), "exec", "--sandbox", "read-only"]);
+            Uri endpoint = new("http://127.0.0.1:2080");
+            var child = codex.CreateChild(endpoint);
+            Assert.Equal(!OperatingSystem.IsWindows(), child.Environment.ContainsKey(core));
+            Assert.Equal(!OperatingSystem.IsWindows(), child.Environment.ContainsKey(family));
+            Assert.Equal("1", child.Environment[policy]);
+            Assert.Equal("1", child.Environment[token]);
+            Assert.Equal(new[] { "exec", "--sandbox", "read-only" }, child.ArgumentList);
+            var other = (codex with { Executable = "codex-helper.exe" }).CreateChild(endpoint);
+            foreach (string key in keys)
+            {
+                Assert.Equal("1", other.Environment[key]);
+                Assert.Equal("1", Environment.GetEnvironmentVariable(key));
+            }
+        }
+        finally
+        {
+            foreach (var pair in saved) Environment.SetEnvironmentVariable(pair.Key, pair.Value);
+        }
+    }
+}
+
 /// <summary>Runs real child workloads against fixed synthetic loopback destinations, never a remote proxy.</summary>
 public sealed class TaskRouteTests
 {

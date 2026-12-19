@@ -73,6 +73,13 @@ public sealed record TaskLaunch(string Profile, string Executable, string[] Argu
     public static bool UsesXray(ProxyNode node) =>
         string.Equals(node.Transport?.Type, "xhttp", StringComparison.OrdinalIgnoreCase);
 
+    public static bool IsCodex(string executable)
+    {
+        string name = Path.GetFileName(executable);
+        return name.Equals("codex", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("codex.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
     public ProcessStartInfo CreateChild(Uri endpoint)
     {
         if (endpoint.Scheme != "http" || endpoint.Host != "127.0.0.1" || !string.IsNullOrEmpty(endpoint.UserInfo))
@@ -80,6 +87,13 @@ public sealed record TaskLaunch(string Profile, string Executable, string[] Argu
         ProcessStartInfo start = new(Executable) { UseShellExecute = false };
         foreach (string argument in Arguments)
             start.ArgumentList.Add(argument);
+
+        // A standalone CLI has no Desktop package identity. Keep its sandbox policy and user flags intact.
+        if (OperatingSystem.IsWindows() && IsCodex(Executable))
+        {
+            start.Environment.Remove("CODEX_WINDOWS_REGISTERED_CORE");
+            start.Environment.Remove("CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY");
+        }
 
         // Remove mixed-case inherited overrides too. Curl intentionally checks lower-case http_proxy.
         string[] overrides = ["http_proxy", "https_proxy", "all_proxy", "no_proxy"];
