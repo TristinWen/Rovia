@@ -6,6 +6,8 @@ for one proxy-aware program. The shared host affects other applications.
 | Scope | Command | Lifetime |
 | --- | --- | --- |
 | Foreground task | `rovia run --profile auto -- <program>` | A separate loopback proxy stays on one route for the child. |
+| Connected Rovia proxy | `rovia run --active -- codex.exe` | Reuses a running Rovia system proxy. |
+| Existing Windows proxy | `rovia run --system -- codex.exe` | Uses a local proxy you already trust. Its upstream is outside Rovia's control. |
 | Shared host | `rovia connect-auto --stable` | The host stays connected after the CLI or Desktop closes. |
 | Read-only inspection | `rovia mcp --stdio` | The MCP process exits when the client closes stdin. |
 
@@ -33,7 +35,7 @@ output only after confirmation.
 See [Task readiness](TASK-READINESS.md) for setting per-service budgets,
 testing up to three candidates, and replaying local receipts. An isolated
 run with `--workload` requires a fresh pass on the child's own proxy.
-A standalone preflight releases the proxy after the check.
+An isolated preflight releases its temporary proxy after the check.
 
 ```text
 rovia workloads --json
@@ -43,6 +45,44 @@ rovia preflight --profile auto --workload coding --json
 rovia run --profile auto --workload coding -- ai-client chat
 rovia receipts --json
 ```
+
+## Codex on Windows
+
+Choose exactly one route source. Use `--active` after connecting Rovia in
+system-proxy mode. Use `--system` only when you trust the proxy already
+configured in Windows. It must be a single enabled `127.0.0.1:port`
+listener with no PAC URL. Neither option writes Windows settings. A live
+check sends requests through the selected listener. The current proxy can
+have its own direct rules, bypass list and DNS configuration.
+
+```text
+rovia run --system --workload coding --dry-run --json -- codex.exe exec
+rovia preflight --system --workload coding --no-receipt --json
+rovia run --system --workload coding --no-receipt -- codex.exe exec "Run the local tests and report failures."
+```
+
+Replace `--system` with `--active` for the Rovia host. The dry run checks
+local state only. Inspect `launchAllowed`, `codexProxyConflict` and
+`systemProxyConflict` before starting work. A generic preflight measures
+dependencies without knowing the eventual client's configuration.
+
+[Codex startup](https://github.com/openai/codex/blob/main/codex-rs/arg0/src/lib.rs)
+can load proxy settings from its home `.env` after inheriting the launcher
+environment. For a direct `codex` or `codex.exe` launch Rovia checks this
+file at preview and again before process creation. It never changes the
+file. Literal HTTP proxy overrides must match the chosen loopback port.
+Keep `NO_PROXY` empty or limited to loopback names and addresses.
+Ambiguous values, unreadable files, reparse points and files over 64 KiB
+can cause `codex_proxy_mismatch`. The check covers common assignments.
+It does not evaluate shell syntax, wrappers, SDK-specific settings or
+client socket behavior. A Windows proxy also prevents isolated Codex
+launches as a precaution. Use an explicit shared source when appropriate.
+
+Rovia checks the selected listener's process ID, creation time and Windows
+settings at launch, once per second during execution and at exit. Stopping
+a task leaves the shared proxy running. A proxy can change its upstream
+without changing its process. Validate the actual work independently of
+the child exit code. See [Windows validation](LIVE-VALIDATION.md).
 
 ## Run one task
 

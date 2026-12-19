@@ -14,6 +14,13 @@ gap limit only on a synthetic stream that emits multiple chunks.
 **Test auto routes** starts a temporary proxy and tests the plan without
 starting any application. You can cancel this operation.
 
+To test an existing proxy, choose the connected Rovia proxy or a trusted
+local Windows proxy. The equivalent CLI options are `--active` and
+`--system`. These tests use one endpoint and leave it running. For Codex
+launches, copy the command and use a [launch preview](AI-CLI.md#codex-on-windows)
+to check client overrides. A successful HTTP probe cannot prove which
+proxy the client will actually use.
+
 For file-based setup, use the Rovia data directory (or `ROVIA_DATA_DIR`).
 The following addresses are reserved examples. Replace them with
 unauthenticated endpoints before any live test. Keep API keys, prompt data,

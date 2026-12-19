@@ -13,7 +13,7 @@ warning on stderr. It never prints arguments, profile names or backend errors.
 Use the child's standard input for sensitive content. Arguments supplied on the
 command line remain visible to local process inspection.
 
-Each task starts a separate sing-box mixed or Xray HTTP inbound bound to
+Each isolated task starts a separate sing-box mixed or Xray HTTP inbound bound to
 127.0.0.1. The child receives HTTP proxy variables and a cleared NO_PROXY.
 The launcher leaves the system proxy, PAC, TUN, routes and parent environment
 alone. No administrative permissions are required. Other local processes that
@@ -24,6 +24,17 @@ The default startup budget is 120 seconds. Pass `--timeout-ms 30000` before
 `--` to change it. The budget does not limit the duration of a running child.
 After launch the route stays pinned. Backend failure interrupts the task and
 Rovia never retries the command. Ctrl+C requests cancellation.
+
+## Borrowing an existing listener
+
+On Windows, `run --active` requires a connected Rovia system proxy.
+`run --system` explicitly opts into the current trusted local Windows
+proxy without importing a node. These options are mutually exclusive with
+`--profile`. Both can use the same workload gates. Sessions report
+`shared` or `system`, respectively. An external proxy has unknown upstream
+routing and DNS. Stopping a borrowed session stops the child and leaves
+the existing listener running. Losing the monitored identity interrupts
+the task, subject to polling delay. See [Codex on Windows](AI-CLI.md#codex-on-windows).
 
 ## Session control
 

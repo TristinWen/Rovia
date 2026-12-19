@@ -285,6 +285,20 @@ is six hours. Empty, wholly invalid or oversized responses (over 4 MiB) leave
 existing routes intact. Partial feeds can replace a provider's routes with the
 valid entries. Manage saved providers with the `subscription-*` commands.
 
+## Codex and existing proxies on Windows
+
+Use [Task readiness](docs/TASK-READINESS.md) to test your service dependencies.
+For example, with a trusted local Windows proxy and a saved `coding` plan,
+preview the launch before sending any requests.
+
+```text
+rovia run --system --workload coding --dry-run --json -- codex.exe exec
+```
+
+Use `--active` for a connected Rovia system proxy. Review the
+[Codex routing guide](docs/AI-CLI.md#codex-on-windows) and
+[Windows validation results](docs/LIVE-VALIDATION.md) for scope and limitations.
+
 ## Current status
 
 Health checks measure TCP reachability for ranking. Connection activation
