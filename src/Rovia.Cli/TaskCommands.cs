@@ -35,17 +35,17 @@ internal static partial class RoviaCli
             TaskLaunch launch = request.Launch;
             WorkloadGate? gate = request.Gate;
             startup.CancelAfter(launch.Timeout);
-            var shared = request.Active ? await SharedStateAsync(dataDirectory, startup.Token) : null;
+            var shared = request.Active ? await SharedStateAsync(dataDirectory, request.SystemProxy, startup.Token) : null;
             bool codex = !checkOnly && TaskLaunch.IsCodex(launch.Executable);
             bool systemConflict = codex && !request.Active && SystemProxyPresent();
-            bool pinned = codex && CodexProxySettings.Conflicts(shared is null ? null : new Uri(shared.LocalEndpoint!).Port);
+            bool pinned = codex && CodexProxySettings.Conflicts(shared?.Endpoint.Port);
             string? conflict = pinned ? "codex_proxy_mismatch" : systemConflict ? "system_proxy_mismatch" : null;
             if (conflict is not null && !launch.DryRun) throw new TaskRouteException(conflict);
             string path = Path.Combine(dataDirectory, "nodes.json");
             string routingPath = Path.Combine(dataDirectory, "routing.json");
-            SingBoxOptions routing = CreateOptions(dataDirectory);
+            SingBoxOptions routing = request.SystemProxy ? new() : CreateOptions(dataDirectory);
             // A rule matching the sampler differently from the client would invalidate its evidence.
-            if (gate is not null && (shared is { WorkloadCompatible: not true } ||
+            if (gate is not null && (shared?.Host is { WorkloadCompatible: not true } ||
                 routing.RoutingRules.Any(r => r.Action == RouteAction.Direct || r.ProcessNames.Count > 0)))
                 throw new TaskRouteException("unsupported_policy");
             bool hasPolicy = File.Exists(routingPath) || routing.RoutingRules.Count != 0;
@@ -58,7 +58,7 @@ internal static partial class RoviaCli
             {
                 var plan = new
                 {
-                    mode = request.Active ? "shared" : checkOnly ? "preflight" : "task",
+                    mode = request.SystemProxy ? "system" : request.Active ? "shared" : checkOnly ? "preflight" : "task",
                     systemProxyConflict = systemConflict,
                     codexProxyConflict = pinned,
                     launchAllowed = conflict is null,
@@ -69,10 +69,10 @@ internal static partial class RoviaCli
                     savesReceipt = gate is not null && !request.SkipHistory,
                     affectedApplications = checkOnly ? [] : new[] { "specified child and its proxy-aware descendants" },
                     backend = request.Active ? [shared!.BackendName] : candidates.Select(n => TaskLaunch.UsesXray(n) ? "Xray" : "sing-box").Distinct().ToArray(),
-                    dnsPolicy = request.Active ? "active host" : TaskDnsPolicy(candidates, routing),
+                    dnsPolicy = request.SystemProxy ? "external-unknown" : request.Active ? "active host" : TaskDnsPolicy(candidates, routing),
                     routingRules = routing.RoutingRules.Count,
-                    mayRouteDirect = routing.RoutingRules.Any(rule => rule.Action == RouteAction.Direct),
-                    requiredPermissions = request.Active ? new[] { "read active Rovia system proxy", "verify egress on the active route" } : checkOnly ? ["read saved route", "start backend", "verify egress and services"] : new[] { "read saved route", "start backend and child", "bind loopback", "verify HTTP egress" },
+                    mayRouteDirect = request.SystemProxy || routing.RoutingRules.Any(rule => rule.Action == RouteAction.Direct),
+                    requiredPermissions = request.SystemProxy ? new[] { "read Windows proxy and local listener identity", "verify egress via the external proxy" } : request.Active ? new[] { "read active Rovia system proxy", "verify egress on the active route" } : checkOnly ? ["read saved route", "start backend", "verify egress and services"] : new[] { "read saved route", "start backend and child", "bind loopback", "verify HTTP egress" },
                     undo = request.Active ? "The shared proxy remains connected." : checkOnly ? "The temporary proxy stops after validation." : "Stop the child or press Ctrl+C. No system settings change.",
                     coverage = TaskCoverage,
                     strict = false,
@@ -94,8 +94,9 @@ internal static partial class RoviaCli
             int exit;
             try
             {
-                await using TaskSessionHost host = new(sessions, sessionId, shared?.ProxyRemoteDns ?? routing.DnsPolicy.ProxyRemoteQueries, lifetime);
+                await using TaskSessionHost host = new(sessions, sessionId, shared?.Host?.ProxyRemoteDns ?? routing.DnsPolicy.ProxyRemoteQueries, lifetime);
                 startup.Token.ThrowIfCancellationRequested();
+                if (request.SystemProxy && !checkOnly) Console.Error.WriteLine("External Windows proxy. Its DNS and upstream policies are unknown.");
                 if (!checkOnly) Console.Error.WriteLine($"Rovia task {sessionId}, operation {operationId}. {TaskCoverage}");
                 void Ready(TaskRoute route)
                 {

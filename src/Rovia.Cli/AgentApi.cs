@@ -27,7 +27,7 @@ internal static partial class RoviaCli
         "workload_rejected" => new(code, "No candidate met all requirements. Review each trial before starting a task.", false),
         "unsupported_policy" => new(code, "This backend or task cannot enforce the requested policy.", false),
         "codex_proxy_mismatch" => new(code, "Check proxy overrides in the Codex home .env. Use matching loopback settings without external bypasses.", false),
-        "system_proxy_mismatch" => new(code, "Windows is using a different proxy. Connect Rovia in system-proxy mode and use --active.", false),
+        "system_proxy_mismatch" => new(code, "Use --active for a connected Rovia proxy or --system for a trusted Windows proxy on 127.0.0.1 with no PAC.", false),
         "profile_not_found" => new(code, "Choose a saved route.", false),
         "profile_ambiguous" => new(code, "Select a unique route ID.", false),
         "no_route" => new(code, "No compatible route responded.", false),
@@ -90,7 +90,8 @@ internal static partial class RoviaCli
             discover = "workloads --json", describe = "workloads show <name> --json",
             check = "preflight --profile auto --workload <name> --json",
             launch = "run --profile auto --workload <name> -- <program>",
-            sharedLaunch = "run --active --workload <name> -- <program>"
+            sharedLaunch = "run --active --workload <name> -- <program>",
+            systemLaunch = "run --system --workload <name> -- <program>"
         },
         desktopProtocol = RuntimeProtocol.Version,
         modes = new[]

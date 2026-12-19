@@ -25,6 +25,19 @@ public sealed class WorkloadCliTests
         Assert.False(Directory.Exists(Path.Combine(cli.DirectoryPath, "sessions")));
     }
 
+    [Theory]
+    [InlineData("--active")]
+    [InlineData("--system")]
+    [InlineData("--profile", "auto")]
+    public async Task ExternalSystemProxyCannotBeCombinedWithOtherRoutes(params string[] options)
+    {
+        using CliFixture cli = new();
+        Prepare(cli);
+        var result = await cli.JsonAsync(2, ["preflight", "--system", .. options, "--workload", "code", "--dry-run"]);
+        Assert.Equal("invalid_arguments", result.GetProperty("error").GetProperty("code").GetString());
+        Assert.False(Directory.Exists(Path.Combine(cli.DirectoryPath, "sessions")));
+    }
+
     [Fact]
     public async Task ExplicitDiscoveryMapsSlotsWithoutDisclosingAddresses()
     {

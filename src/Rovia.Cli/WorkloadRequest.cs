@@ -16,7 +16,7 @@ internal static partial class RoviaCli
     });
 
     /// <summary>Only consume flags before the separator. Check-only mode never accepts a child.</summary>
-    private sealed record WorkloadRequest(TaskLaunch Launch, WorkloadPlan? Plan, WorkloadGate? Gate, bool SkipHistory = false, bool Active = false)
+    private sealed record WorkloadRequest(TaskLaunch Launch, WorkloadPlan? Plan, WorkloadGate? Gate, bool SkipHistory = false, bool Active = false, bool SystemProxy = false)
     {
         public static WorkloadRequest Parse(string[] args, string directory, bool checkOnly)
         {
@@ -24,13 +24,14 @@ internal static partial class RoviaCli
             if (checkOnly && split >= 0) throw new TaskRouteException("invalid_arguments");
             if (split < 0) split = args.Length;
             string? name = null;
-            bool skip = false, active = false;
+            bool skip = false, active = false, system = false;
             List<string> flags = [args[0]];
             for (int i = 1; i < split; i++)
             {
-                if (args[i] == "--active")
+                if (args[i] is "--active" or "--system")
                 {
                     active = true;
+                    system = args[i] == "--system";
                     flags.AddRange(["--profile", "auto"]); // TaskLaunch rejects duplicates and --profile conflicts.
                 }
                 else if (args[i] == "--no-receipt")
@@ -51,12 +52,12 @@ internal static partial class RoviaCli
             // The placeholder is never a command. TaskRouteRunner returns before creating a process.
             TaskLaunch launch = TaskLaunch.Parse(checkOnly ? [.. flags, "--", "<check-only>"] : [.. flags, .. args[split..]]);
             if (skip && name is null) throw new TaskRouteException("invalid_arguments");
-            if (name is null) return new(launch, null, null, false, active);
+            if (name is null) return new(launch, null, null, false, active, system);
             WorkloadPlan plan;
             try { plan = WorkloadPlan.Load(directory, name); }
             catch (Exception ex) when (IsDiagnosticConfigFailure(ex) || ex is InvalidDataException)
             { throw new TaskRouteException("invalid_workload"); }
-            return new(launch, plan, ResolveWorkload(directory, plan), skip, active);
+            return new(launch, plan, ResolveWorkload(directory, plan), skip, active, system);
         }
     }
 

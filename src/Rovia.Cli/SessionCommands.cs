@@ -90,17 +90,18 @@ internal static partial class RoviaCli
     private static object SessionView(TaskSessionInfo session)
     {
         TaskRoute? route = session.Route;
-        string? backend = route?.Backend switch { "Xray" => "Xray", "sing-box" => "sing-box", _ => null };
+        string? backend = route?.Backend switch { "Xray" => "Xray", "sing-box" => "sing-box", "external" => "external", _ => null };
         return new
         {
             sessionId = session.Id,
             state = session.State,
-            mode = route?.Shared == true ? "shared" : "task",
+            mode = backend == "external" ? "system" : route?.Shared == true ? "shared" : "task",
             startedAt = session.CreatedAt.ToUniversalTime(),
             backend,
             dnsPolicy = backend switch
             {
                 "Xray" => "backend-default",
+                "external" => "external-unknown",
                 "sing-box" => session.ProxyDns ? "local-bootstrap-proxied-resolver" : "local-bootstrap-direct-resolver",
                 _ => "pending"
             },
