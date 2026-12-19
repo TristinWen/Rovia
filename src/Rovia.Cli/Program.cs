@@ -1,9 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
-using System.Net;
 using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using Rovia.Backends;
 using Rovia.Backends.SingBox;
 using Rovia.Backends.Xray;
@@ -170,22 +168,16 @@ internal static class RoviaCli
     private static async Task<int> ProbeAsync(JsonNodeRepository repository)
     {
         await using AdaptiveRouteEngine engine = CreateEngine(repository, Path.GetTempPath());
-        foreach (ProxyNode node in repository.GetAll())
-        {
-            NodeHealth health = await engine.ProbeAsync(node);
-            Console.WriteLine($"{node.Id}\t{health.State.ToString().ToLowerInvariant()}\t{FormatMs(health.TcpHandshakeMs)}");
-        }
+        foreach (NodeHealth health in await engine.ProbeAllAsync())
+            Console.WriteLine($"{health.NodeId}\t{health.State.ToString().ToLowerInvariant()}\t{FormatMs(health.TcpHandshakeMs)}");
         return 0;
     }
 
     private static async Task<int> RankAsync(JsonNodeRepository repository)
     {
         await using AdaptiveRouteEngine engine = CreateEngine(repository, Path.GetTempPath());
-        foreach (RouteScore score in await engine.RankAsync())
-        {
-            ProxyNode node = repository.Get(score.NodeId)!;
+        foreach (var (node, _, score) in await engine.RankNodesAsync())
             Console.WriteLine($"{score.Value,6:0.0}\t{score.NodeId}\t{DisplayName(node)}\t{score.Reason}");
-        }
         return 0;
     }
 
@@ -256,10 +248,9 @@ internal static class RoviaCli
         IReadOnlyList<ProxyNode> candidates;
         if (automatic)
         {
-            IReadOnlyList<RouteScore> scores = await engine.RankAsync();
-            candidates = scores
-                .Where(score => engine.GetHealth()[score.NodeId].State != NodeHealthState.Offline)
-                .Select(score => repository.Get(score.NodeId)!)
+            candidates = (await engine.RankNodesAsync())
+                .Where(route => route.Health.State != NodeHealthState.Offline)
+                .Select(route => route.Node)
                 .ToArray();
         }
         else
@@ -270,25 +261,11 @@ internal static class RoviaCli
         if (candidates.Count == 0)
             throw new InvalidOperationException("No TCP-reachable proxy node is available.");
 
-        List<ProxyNode> expandedCandidates = [];
-        foreach (ProxyNode candidate in candidates)
-        {
-            try
-            {
-                IPAddress[] addresses = await Dns.GetHostAddressesAsync(candidate.Host);
-                expandedCandidates.AddRange(ResolvedEndpointCandidateFactory.Expand(candidate, addresses));
-            }
-            catch (Exception exception) when (exception is SocketException or ArgumentException)
-            {
-                expandedCandidates.Add(candidate);
-            }
-        }
-
         ProxyNode? node                         = null;
         BackendStatus? status                  = null;
         EgressVerificationResult? verification = null;
         List<string> failures                  = [];
-        foreach (ProxyNode candidate in expandedCandidates)
+        await foreach (ProxyNode candidate in ResolvedEndpointCandidateFactory.ExpandOnDemandAsync(candidates))
         {
             try
             {

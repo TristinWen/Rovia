@@ -44,6 +44,26 @@ public sealed class RoutingTests
     }
 
     [Fact]
+    public void Decide_DoesNotSwitchToUnreachableOrUnprobedRoutes()
+    {
+        RouteSelector selector = new();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Dictionary<string, NodeHealth> health = new() { ["a"] = Health("a", 50, 1), ["b"] = Health("b", null, 0, 3, NodeHealthState.Offline) };
+        RouteScore[] scores = [new("a", 95, ""), new("b", 0, ""), new("unprobed", 99, "")];
+        Assert.Equal("a", selector.Select(scores, health, Policy, now)?.NodeId);
+
+        health["a"] = Health("a", null, 0, 3, NodeHealthState.Unhealthy);
+        RouteSelectionDecision unavailable = selector.Decide(scores, health, Policy, now.AddSeconds(1));
+        Assert.Null(unavailable.Selected);
+        Assert.False(unavailable.Switched);
+
+        health["b"] = Health("b", 80, 1);
+        RouteSelectionDecision recovered = selector.Decide(scores, health, Policy, now.AddSeconds(2));
+        Assert.Equal("b", recovered.Selected?.NodeId);
+        Assert.Contains("a is Unhealthy", recovered.Reason);
+    }
+
+    [Fact]
     public void Decide_ExplainsHysteresisAndEmergencyFailover()
     {
         RouteSelector selector = new();

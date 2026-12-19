@@ -12,6 +12,7 @@ public sealed class TcpNodeProbe(TimeSpan timeout) : INodeProbe
 
     public async Task<NodeHealth> ProbeAsync(ProxyNode node, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(timeout);
         Stopwatch stopwatch = Stopwatch.StartNew();
@@ -29,6 +30,8 @@ public sealed class TcpNodeProbe(TimeSpan timeout) : INodeProbe
         }
         catch (Exception exception) when (exception is SocketException or OperationCanceledException)
         {
+            // A caller stopping the monitor is not evidence of a network failure.
+            cancellationToken.ThrowIfCancellationRequested();
             return new NodeHealth
             {
                 NodeId = node.Id, SuccessRate = 0, ConsecutiveFailures = 1,

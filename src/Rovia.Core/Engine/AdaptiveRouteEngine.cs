@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Rovia.Core.Abstractions;
 using Rovia.Core.Failover;
 using Rovia.Core.Health;
@@ -17,7 +18,8 @@ public sealed class AdaptiveRouteEngine(
     IProxyBackend backend,
     RoutingPolicy policy) : IAsyncDisposable
 {
-    private readonly Dictionary<string, NodeHealth> _health = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _probeGate = new(1, 1);
+    private volatile ConcurrentDictionary<string, NodeHealth> _health = new(StringComparer.Ordinal);
 
     public ProxyNode? CurrentNode { get; private set; }
     public FailoverState FailoverState => failover.State;
@@ -31,30 +33,71 @@ public sealed class AdaptiveRouteEngine(
 
     public async Task<NodeHealth> ProbeAsync(ProxyNode node, CancellationToken cancellationToken = default)
     {
-        NodeHealth health = await healthMonitor.CheckAsync(node, cancellationToken);
-        _health[node.Id] = health;
-        if (CurrentNode?.Id == node.Id)
-            failover.Update(health, policy);
-        return health;
+        await _probeGate.WaitAsync(cancellationToken);
+        try
+        {
+            NodeHealth health = await healthMonitor.CheckAsync(node, cancellationToken);
+            _health[node.Id] = health;
+            if (CurrentNode?.Id == node.Id)
+                failover.Update(health, policy);
+            return health;
+        }
+        finally
+        {
+            _probeGate.Release();
+        }
     }
 
-    public async Task<IReadOnlyList<RouteScore>> RankAsync(CancellationToken cancellationToken = default)
+    /// <summary>Measures all nodes with bounded parallelism, preserving repository order.</summary>
+    public async Task<IReadOnlyList<NodeHealth>> ProbeAllAsync(CancellationToken cancellationToken = default) =>
+        (await ProbeSnapshotAsync(cancellationToken)).Samples;
+
+    private async Task<(IReadOnlyList<ProxyNode> Nodes, NodeHealth[] Samples, IReadOnlyDictionary<string, NodeHealth> Health)>
+        ProbeSnapshotAsync(CancellationToken cancellationToken)
     {
-        foreach (ProxyNode node in repository.GetAll())
-            await ProbeAsync(node, cancellationToken);
-        return repository.GetAll()
-            .Select(node => scorer.Score(node, _health[node.Id], policy))
-            .OrderByDescending(score => score.Value)
-            .ThenBy(score => score.NodeId, StringComparer.Ordinal)
+        await _probeGate.WaitAsync(cancellationToken);
+        try
+        {
+            IReadOnlyList<ProxyNode> nodes = repository.GetAll();
+            NodeHealth[] samples = await healthMonitor.CheckSnapshotAsync(nodes, policy.MaxConcurrentProbes, cancellationToken);
+            ConcurrentDictionary<string, NodeHealth> snapshot = new(StringComparer.Ordinal);
+            for (int index = 0; index < nodes.Count; index++)
+                snapshot[nodes[index].Id] = samples[index];
+            _health = snapshot;
+            if (CurrentNode is { } current && snapshot.TryGetValue(current.Id, out NodeHealth? health))
+                failover.Update(health, policy);
+            return (nodes, samples, snapshot);
+        }
+        finally
+        {
+            _probeGate.Release();
+        }
+    }
+
+    /// <summary>Returns nodes, health and deterministic scores from one repository read.</summary>
+    public async Task<IReadOnlyList<(ProxyNode Node, NodeHealth Health, RouteScore Score)>> RankNodesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var (nodes, samples, _) = await ProbeSnapshotAsync(cancellationToken);
+        return nodes.Select((node, index) => (Node: node, Health: samples[index], Score: scorer.Score(node, samples[index], policy)))
+            .OrderByDescending(route => route.Score.Value)
+            .ThenBy(route => route.Node.Id, StringComparer.Ordinal)
             .ToArray();
     }
 
+    public async Task<IReadOnlyList<RouteScore>> RankAsync(CancellationToken cancellationToken = default) =>
+        (await RankNodesAsync(cancellationToken)).Select(route => route.Score).ToArray();
+
     public async Task<ProxyNode?> SelectBestRouteAsync(CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<RouteScore> scores = await RankAsync(cancellationToken);
-        LastSelectionDecision            = selector.Decide(scores, _health, policy, DateTimeOffset.UtcNow);
-        RouteScore? selected             = LastSelectionDecision.Selected;
-        return selected is null ? null : repository.Get(selected.NodeId);
+        // The selector is linear. A monitoring tick needs neither a full sort nor a second repository read.
+        var (nodes, samples, health) = await ProbeSnapshotAsync(cancellationToken);
+        RouteScore[] scores = new RouteScore[nodes.Count];
+        for (int index = 0; index < nodes.Count; index++)
+            scores[index] = scorer.Score(nodes[index], samples[index], policy);
+        LastSelectionDecision = selector.Decide(scores, health, policy, DateTimeOffset.UtcNow);
+        RouteScore? selected = LastSelectionDecision.Selected;
+        return selected is null ? null : nodes.FirstOrDefault(node => node.Id == selected.NodeId);
     }
 
     public async Task ConnectAsync(ProxyNode node, CancellationToken cancellationToken = default)
@@ -66,6 +109,7 @@ public sealed class AdaptiveRouteEngine(
         else
             await backend.StartAsync(node, cancellationToken);
         CurrentNode = node;
+        selector.RecordConnection(node.Id, DateTimeOffset.UtcNow);
         RouteChanged?.Invoke(this, new(previous, node));
     }
 
@@ -73,8 +117,6 @@ public sealed class AdaptiveRouteEngine(
     {
         ProxyNode node = await SelectBestRouteAsync(cancellationToken)
             ?? throw new InvalidOperationException("No usable proxy node is available.");
-        if (_health[node.Id].State == NodeHealthState.Offline)
-            throw new InvalidOperationException("All proxy nodes are offline.");
         await ConnectAsync(node, cancellationToken);
         return node;
     }
@@ -85,6 +127,7 @@ public sealed class AdaptiveRouteEngine(
     {
         await backend.StopAsync(cancellationToken);
         CurrentNode = null;
+        selector.RecordConnection(null, DateTimeOffset.UtcNow);
     }
 
     public async ValueTask DisposeAsync() => await backend.DisposeAsync();
