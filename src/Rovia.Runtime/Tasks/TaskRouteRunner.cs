@@ -16,19 +16,24 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
     Action? clearBackendConfigs = null)
 {
     public async Task<int> RunAsync(TaskLaunch launch, IEnumerable<ProxyNode> candidates,
-        CancellationToken startup, CancellationToken lifetime, Action<TaskRoute>? ready = null)
+        CancellationToken startup, CancellationToken lifetime, Action<TaskRoute>? ready = null,
+        Func<Uri, CancellationToken, Task<bool>>? accept = null, bool checkOnly = false)
     {
-        if (launch.DryRun)
+        if (launch.DryRun || (checkOnly && accept is null))
             throw new TaskRouteException("invalid_arguments");
         using CancellationTokenSource preparation = CancellationTokenSource.CreateLinkedTokenSource(startup, lifetime);
+        preparation.Token.ThrowIfCancellationRequested();
         using Mutex lease = ReservePort(out int port);
         Uri endpoint = new($"http://127.0.0.1:{port}");
         string failure = "no_route";
+        bool rejected = false;
+        bool accepted = false;
         foreach (ProxyNode node in candidates)
         {
             preparation.Token.ThrowIfCancellationRequested();
             await using IProxyBackend backend = createBackend(port);
             TaskRoute route;
+            BackendStatus verified;
             try
             {
                 await backend.StartAsync(node, preparation.Token);
@@ -42,11 +47,11 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
                     failure = "egress_failed";
                     continue;
                 }
-                BackendStatus status = await backend.GetStatusAsync(preparation.Token);
-                if (!status.IsRunning || status.LocalEndpoint?.Port != port || status.LocalEndpoint.Host != "127.0.0.1")
+                verified = await backend.GetStatusAsync(preparation.Token);
+                if (!verified.IsRunning || verified.LocalEndpoint?.Port != port || verified.LocalEndpoint.Host != "127.0.0.1")
                     throw new InvalidOperationException("Backend did not open the selected endpoint.");
-                route = new(status.BackendName ?? "unknown", port, DateTimeOffset.UtcNow,
-                    sample.Duration.TotalMilliseconds, TaskProcess.Capture(status.ProcessId));
+                route = new(verified.BackendName ?? "unknown", port, DateTimeOffset.UtcNow,
+                    sample.Duration.TotalMilliseconds, TransportIdentity(verified));
             }
             catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidOperationException
                 or NotSupportedException or TimeoutException or System.ComponentModel.Win32Exception)
@@ -58,6 +63,32 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
             }
 
             preparation.Token.ThrowIfCancellationRequested();
+            if (accept is not null)
+            {
+                // Only a negative decision permits workload fallback. Exceptions belong to the caller.
+                bool allowed = await accept(endpoint, preparation.Token);
+                preparation.Token.ThrowIfCancellationRequested();
+                if (!allowed)
+                {
+                    rejected = true;
+                    continue;
+                }
+
+                accepted = true;
+                BackendStatus current = await backend.GetStatusAsync(preparation.Token);
+                preparation.Token.ThrowIfCancellationRequested();
+                if (!current.IsRunning || current.LocalEndpoint != verified.LocalEndpoint ||
+                    current.BackendName != verified.BackendName || current.NodeId != verified.NodeId ||
+                    current.ProcessId != verified.ProcessId || current.ProcessStartedUtcTicks != verified.ProcessStartedUtcTicks ||
+                    TransportIdentity(current) != route.Transport)
+                {
+                    failure = "backend_failed";
+                    continue;
+                }
+                if (checkOnly)
+                    return 0;
+            }
+
             // Never retry or replay a child after it has been launched.
             using Process child = StartChild(launch.CreateChild(endpoint));
             try
@@ -89,8 +120,13 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
             }
         }
         preparation.Token.ThrowIfCancellationRequested();
-        throw new TaskRouteException(failure);
+        throw new TaskRouteException(rejected && !accepted ? "workload_rejected" : failure);
     }
+
+    private static TaskProcess? TransportIdentity(BackendStatus status) =>
+        status.ProcessId is int id && status.ProcessStartedUtcTicks is long ticks
+            ? new TaskProcess(id, ticks)
+            : TaskProcess.Capture(status.ProcessId);
 
     private static Process StartChild(ProcessStartInfo start)
     {
