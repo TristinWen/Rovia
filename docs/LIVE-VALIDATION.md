@@ -86,11 +86,16 @@ stability.
 - Real Windows Firewall rules applied only to a disposable test executable.
   Direct IPv4 and IPv6 attempts were blocked during protection, loopback
   proxy use succeeded and a missing proxy failed. Both direct paths
-  recovered after rule removal. The fixture confirmed removal of the
-  virtual adapter and disabled guard status.
-- A second elevated cold-start check and live proxy-drop test remain
-  unconfirmed. The updated ordered DNS rules passed the sing-box 1.14.10
-  configuration check. The runtime tests cover readiness transitions.
+  recovered after rule removal. Guard status returned to disabled.
+  The .NET 8 fixture and Windows network adapter list no longer showed
+  the adapter. A later PowerShell (.NET 10) enumeration still reported
+  a down interface with the test name. It had no unicast addresses, DNS
+  servers, gateways or active test routes. These observations do not
+  establish complete removal of all Windows interface metadata.
+- The second elevation request was cancelled before the fixture started.
+  The cold-start fix and live proxy-drop fallback remain unverified on
+  the real adapter. The updated ordered DNS rules passed the sing-box
+  1.14.10 configuration check. Runtime tests cover readiness transitions.
 - The five-path privacy command reported unconfigured observers. No public
   DNS resolver, native IPv6, UDP or QUIC leak verdict is available.
   [Configure dedicated observers](PRIVACY-CHECKS.md) before drawing those
