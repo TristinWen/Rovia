@@ -669,6 +669,7 @@ internal static partial class RoviaCli
         Rovia CLI
           rovia mcp [--stdio]
           rovia capabilities --json
+          rovia run --profile <id|alias|auto> [--dry-run --json] -- <program> [args]
           rovia <command> --json
           rovia connect <node-id> --dry-run --json
           rovia disconnect --wait --json

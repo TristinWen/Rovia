@@ -1,0 +1,102 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using Rovia.Core.Abstractions;
+using Rovia.Core.Health;
+using Rovia.Core.Models;
+
+namespace Rovia.Runtime.Tasks;
+
+/// <summary>Describes verified proxy readiness without exposing node names, arguments or credentials.</summary>
+public sealed record TaskRoute(string Backend, int Port, DateTimeOffset VerifiedAt, double LatencyMs);
+
+/// <summary>Owns one pinned loopback route until the child exits, fails or is explicitly cancelled.</summary>
+public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, MultiTargetEgressVerifier verifier)
+{
+    public async Task<int> RunAsync(TaskLaunch launch, IEnumerable<ProxyNode> candidates,
+        CancellationToken startup, CancellationToken lifetime, Action<TaskRoute>? ready = null)
+    {
+        if (launch.DryRun)
+            throw new TaskRouteException("invalid_arguments");
+        using CancellationTokenSource preparation = CancellationTokenSource.CreateLinkedTokenSource(startup, lifetime);
+        using Mutex lease = ReservePort(out int port);
+        Uri endpoint = new($"http://127.0.0.1:{port}");
+        string failure = "no_route";
+        foreach (ProxyNode node in candidates)
+        {
+            preparation.Token.ThrowIfCancellationRequested();
+            await using IProxyBackend backend = createBackend(port);
+            TaskRoute route;
+            try
+            {
+                await backend.StartAsync(node, preparation.Token);
+                // Both sing-box mixed and Xray HTTP inbounds accept the exact URL supplied to the child.
+                EgressVerificationResult result = await verifier.VerifyAsync(endpoint, preparation.Token);
+                if (result.FastestSuccess is not { } sample)
+                {
+                    failure = "egress_failed";
+                    continue;
+                }
+                BackendStatus status = await backend.GetStatusAsync(preparation.Token);
+                if (!status.IsRunning || status.LocalEndpoint?.Port != port || status.LocalEndpoint.Host != "127.0.0.1")
+                    throw new TaskRouteException("backend_failed");
+                route = new(status.BackendName ?? "unknown", port, DateTimeOffset.UtcNow, sample.Duration.TotalMilliseconds);
+            }
+            catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidOperationException
+                or NotSupportedException or TimeoutException or System.ComponentModel.Win32Exception or TaskRouteException)
+            {
+                failure = "backend_failed";
+                continue;
+            }
+
+            preparation.Token.ThrowIfCancellationRequested();
+            ready?.Invoke(route);
+            preparation.Token.ThrowIfCancellationRequested();
+            // Never retry or replay a child after it has been launched.
+            using Process child = Process.Start(launch.CreateChild(endpoint)) ?? throw new TaskRouteException("launch_failed");
+            try
+            {
+                Task exited = child.WaitForExitAsync();
+                using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(250));
+                while (!exited.IsCompleted)
+                {
+                    Task<bool> tick = timer.WaitForNextTickAsync(lifetime).AsTask();
+                    if (await Task.WhenAny(exited, tick) == exited)
+                        break;
+                    await tick;
+                    if (!(await backend.GetStatusAsync(lifetime)).IsRunning)
+                        throw new TaskRouteException("interrupted");
+                }
+                await exited;
+                return child.ExitCode;
+            }
+            finally
+            {
+                if (!child.HasExited)
+                {
+                    try { child.Kill(entireProcessTree: true); }
+                    catch (InvalidOperationException) when (child.HasExited) { }
+                    await child.WaitForExitAsync();
+                }
+            }
+        }
+        preparation.Token.ThrowIfCancellationRequested();
+        throw new TaskRouteException(failure);
+    }
+
+    private static Mutex ReservePort(out int port)
+    {
+        // The backend must bind the socket itself. Hold an additional cross-launcher lease over that gap.
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            using TcpListener socket = new(IPAddress.Loopback, 0) { ExclusiveAddressUse = true };
+            socket.Start();
+            port = ((IPEndPoint)socket.LocalEndpoint).Port;
+            Mutex lease = new(false, $"Rovia.Task.Port.{port}", out bool created);
+            if (created)
+                return lease;
+            lease.Dispose();
+        }
+        throw new TaskRouteException("backend_failed");
+    }
+}

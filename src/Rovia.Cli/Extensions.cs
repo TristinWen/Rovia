@@ -18,6 +18,7 @@ internal static partial class RoviaCli
         bool handled = operation switch
         {
             "import" or "subscription-add" => machine,
+            "run" => true,
             _ => false
         };
         if (!handled) return null;
@@ -32,6 +33,7 @@ internal static partial class RoviaCli
             return operation switch
             {
                 "import" or "subscription-add" => await ProtectedImportAsync(command, directory, operationId),
+                "run" => await RunTaskAsync(command, directory, operationId),
                 _ => WriteAgentResult(operation, errorCode: "unsupported_operation", operationId: operationId)
             };
         }

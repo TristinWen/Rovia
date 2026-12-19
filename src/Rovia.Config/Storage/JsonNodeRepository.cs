@@ -102,6 +102,14 @@ public sealed class JsonNodeRepository : INodeRepository
         });
     }
 
+    /// <summary>Reads only planning fields without credential decryption or migration writes.</summary>
+    public static IReadOnlyList<ProxyNode> ReadRouteMetadata(string path) =>
+        Load(path).Select(node => new ProxyNode
+        {
+            Id = node.Id, Name = node.Name, Protocol = node.Protocol,
+            Transport = node.Transport is null ? null : new TransportOptions(node.Transport.Type)
+        }).ToArray();
+
     private static IReadOnlyList<ProxyNode> Load(string path)
     {
         if (!File.Exists(path))

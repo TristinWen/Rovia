@@ -21,6 +21,16 @@ internal static partial class RoviaCli
 
     private static AgentError AgentFailure(string code) => code switch
     {
+        "unsupported_policy" => new(code, "This backend or task cannot enforce the requested policy.", false),
+        "profile_not_found" => new(code, "Choose a saved route.", false),
+        "profile_ambiguous" => new(code, "Select a unique route ID.", false),
+        "no_route" => new(code, "No compatible route responded.", false),
+        "cancelled" => new(code, "Task cancelled.", false),
+        "backend_failed" => new(code, "Proxy backend failed.", false),
+        "egress_failed" => new(code, "Proxy egress was not verified.", false),
+        "interrupted" => new(code, "Task interrupted.", false),
+        "launch_failed" => new(code, "Cannot start the requested client.", false),
+        "invalid_endpoint" => new(code, "Loopback proxy endpoint required.", false),
         "invalid_arguments"     => new(code, "Check command arguments and flags.", false),
         "unsupported_operation" => new(code, "Use capabilities to list supported operations.", false),
         "invalid_configuration" => new(code, "Check the saved configuration.", false),
@@ -56,8 +66,8 @@ internal static partial class RoviaCli
     private static object AgentCapabilities() => new
     {
         mcp = new { transport = "stdio", readOnly = true, tools = McpTools.Select(tool => tool.Name).ToArray() },
-        operations = AgentOperations.Concat(["import", "subscription-add"]).ToArray(),
-        dryRun = new[] { "import", "subscription-add", "connect", "connect-auto", "disconnect" },
+        operations = AgentOperations.Concat(["run", "import", "subscription-add"]).ToArray(),
+        dryRun = new[] { "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
         wait = new[] { "disconnect" },
         desktopProtocol = RuntimeProtocol.Version,
         modes = new[]

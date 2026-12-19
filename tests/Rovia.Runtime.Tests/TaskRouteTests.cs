@@ -1,0 +1,193 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Rovia.Core.Abstractions;
+using Rovia.Core.Health;
+using Rovia.Core.Models;
+using Rovia.Runtime.Tasks;
+
+namespace Rovia.Runtime.Tests;
+
+/// <summary>Runs real child workloads against fixed synthetic loopback destinations, never a remote proxy.</summary>
+public sealed class TaskRouteTests
+{
+    [Fact]
+    public void Parse_PreservesChildOptionsAndRejectsUnsupportedEnforcement()
+    {
+        TaskLaunch launch = TaskLaunch.Parse(["run", "--profile", "work", "--", "client", "a b", "--json", "--strict", "x&y"]);
+        ProcessStartInfo start = launch.CreateChild(new Uri("http://127.0.0.1:18080"));
+        Assert.Equal(new[] { "a b", "--json", "--strict", "x&y" }, start.ArgumentList);
+        Assert.False(start.UseShellExecute || start.RedirectStandardError || start.RedirectStandardInput || start.RedirectStandardOutput);
+        Assert.Equal("", start.Environment["no_proxy"]);
+        Assert.Equal("http://127.0.0.1:18080", start.Environment["http_proxy"]);
+        Assert.Equal("http://127.0.0.1:18080", start.Environment["https_proxy"]);
+        Assert.Equal("unsupported_policy", Assert.Throws<TaskRouteException>(() =>
+            TaskLaunch.Parse(["run", "--strict", "--profile", "work", "--", "client"])).Code);
+        Assert.Throws<TaskRouteException>(() => TaskLaunch.Parse(["run", "--profile", "work", "--json", "--", "client"]));
+        Assert.Throws<TaskRouteException>(() => TaskLaunch.Parse(["run", "--profile", "work", "--timeout-ms", "0", "--", "client"]));
+    }
+
+    [Fact]
+    public void Resolve_RejectsAmbiguityAndUnsupportedXrayRules()
+    {
+        TaskLaunch launch = TaskLaunch.Parse(["run", "--profile", "work", "--dry-run", "--", "client"]);
+        ProxyNode[] nodes = [new() { Id = "a", Name = "WORK" }, new() { Id = "b", Name = "work", Transport = new("xhttp") }];
+        Assert.Equal("profile_ambiguous", Assert.Throws<TaskRouteException>(() => launch.Resolve(nodes, false)).Code);
+        Assert.Equal("unsupported_policy", Assert.Throws<TaskRouteException>(() => (launch with { Profile = "b" }).Resolve(nodes, true)).Code);
+        Assert.Equal("a", (launch with { Profile = "auto" }).Resolve(nodes, true).Single().Id);
+        Assert.Equal("b", (launch with { Profile = "b" }).Resolve(nodes, false).Single().Id);
+    }
+
+    [Fact]
+    public async Task ConcurrentChildren_UseIndependentRoutes_WhileControlAndOptOutGoDirect()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(20));
+        DirectoryInfo output = Directory.CreateTempSubdirectory("rovia-curl-");
+        ConcurrentQueue<string> observed = new();
+        await using LoopbackServer destination = new(0, path =>
+        {
+            observed.Enqueue(path);
+            return Task.FromResult(path);
+        });
+        int starts = 0;
+        TaskCompletionSource pair = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task Barrier(CancellationToken token)
+        {
+            if (Interlocked.Increment(ref starts) == 2)
+                pair.TrySetResult();
+            await pair.Task.WaitAsync(token);
+        }
+        string? before = Environment.GetEnvironmentVariable("HTTP_PROXY");
+        string curl = Path.Combine(Environment.SystemDirectory, "curl.exe");
+        TaskLaunch Client(string filename, bool bypass) => new("work", curl,
+            ["-q", "--silent", "--fail", "--max-time", "5", "--output", Path.Combine(output.FullName, filename),
+                .. (bypass ? new[] { "--noproxy", "*" } : Array.Empty<string>()), destination.Address + "direct"], TimeSpan.FromSeconds(10), false);
+        ConcurrentBag<int> ports = [];
+        TaskRouteRunner runner = new(port => new FixtureBackend(port, destination.Address, Barrier),
+            new(new HttpEgressProbe(TimeSpan.FromSeconds(3)), [new Uri(destination.Address + "verify")], 1));
+        Task<int> Run(string id, bool bypass = false) =>
+            runner.RunAsync(Client(id, bypass), [new() { Id = id }], timeout.Token, timeout.Token, ready => ports.Add(ready.Port));
+        try
+        {
+            Task<int> first = Run("first");
+            Task<int> second = Run("second");
+            TaskLaunch control = Client("control", true);
+            ProcessStartInfo direct = new(curl) { UseShellExecute = false };
+            foreach (string arg in control.Arguments)
+                direct.ArgumentList.Add(arg);
+            using Process child = Process.Start(direct)!;
+            await child.WaitForExitAsync(timeout.Token);
+            Assert.Equal(0, child.ExitCode);
+            Assert.Equal(new[] { 0, 0 }, await Task.WhenAll(first, second));
+            Assert.Equal(2, ports.Distinct().Count());
+            Assert.Equal(0, await Run("optout", true));
+
+            Assert.Equal("/first", File.ReadAllText(Path.Combine(output.FullName, "first")));
+            Assert.Equal("/second", File.ReadAllText(Path.Combine(output.FullName, "second")));
+            Assert.Equal("/direct", File.ReadAllText(Path.Combine(output.FullName, "control")));
+            Assert.Equal("/direct", File.ReadAllText(Path.Combine(output.FullName, "optout")));
+            Assert.Equal(2, observed.Count(s => s == "/direct"));
+            Assert.Equal(2, observed.Count(s => s == "/first"));
+            Assert.Equal(2, observed.Count(s => s == "/second"));
+            Assert.Equal(before, Environment.GetEnvironmentVariable("HTTP_PROXY"));
+        }
+        finally { output.Delete(true); }
+    }
+
+    [Fact]
+    public async Task CancellationDuringStartup_ReleasesListenerWithoutLaunchingChild()
+    {
+        using CancellationTokenSource startup = new();
+        int allocated = 0;
+        TaskRouteRunner runner = new(port => new FixtureBackend(allocated = port, "http://127.0.0.1/", token =>
+        {
+            startup.Cancel();
+            return Task.Delay(Timeout.InfiniteTimeSpan, token);
+        }), new(new HttpEgressProbe()));
+        TaskLaunch launch = TaskLaunch.Parse(["run", "--profile", "a", "--", "never-run"]);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            runner.RunAsync(launch, [new() { Id = "first" }], startup.Token, CancellationToken.None));
+        Assert.True(allocated > 0);
+        using TcpListener listener = new(IPAddress.Loopback, allocated);
+        listener.Start();
+    }
+
+    [Fact]
+    public async Task SuccessfulVerification_PreservesChildExitCode()
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        await using LoopbackServer destination = new(0, _ => Task.FromResult("ok"));
+        TaskRouteRunner runner = new(port => new FixtureBackend(port, destination.Address, _ => Task.CompletedTask),
+            new(new HttpEgressProbe(), [new Uri(destination.Address)], 1));
+        TaskLaunch launch = OperatingSystem.IsWindows()
+            ? new("work", Path.Combine(Environment.SystemDirectory, "cmd.exe"), ["/d", "/c", "exit", "37"], TimeSpan.FromSeconds(10), false)
+            : new("work", "/bin/sh", ["-c", "exit 37"], TimeSpan.FromSeconds(10), false);
+        Assert.Equal(37, await runner.RunAsync(launch, [new() { Id = "first" }], timeout.Token, timeout.Token));
+    }
+
+    /// <summary>Forwards to one fixed loopback destination with a synthetic route marker only.</summary>
+    private sealed class FixtureBackend(int port, string destination, Func<CancellationToken, Task> barrier) : IProxyBackend
+    {
+        private LoopbackServer? _server;
+        public BackendCapabilities Capabilities => new(false, false, false, false, new HashSet<ProxyProtocol>());
+        public async Task StartAsync(ProxyNode node, CancellationToken cancellationToken = default)
+        {
+            _server = new(port, async _ =>
+            {
+                using HttpClient local = new(new SocketsHttpHandler { UseProxy = false });
+                return await local.GetStringAsync(destination + node.Id);
+            });
+            await barrier(cancellationToken);
+        }
+        public Task<BackendStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new BackendStatus(true, null, "fixture", new Uri(_server!.Address), BackendName: "fixture"));
+        public Task StopAsync(CancellationToken cancellationToken = default) => DisposeAsync().AsTask();
+        public Task SwitchNodeAsync(ProxyNode node, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask DisposeAsync() => _server?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+
+    /// <summary>Serves plain HTTP responses only on an ephemeral IPv4 loopback port.</summary>
+    private sealed class LoopbackServer : IAsyncDisposable
+    {
+        private readonly CancellationTokenSource _stop = new();
+        private readonly TcpListener _listener;
+        private readonly Task _worker;
+        public string Address { get; }
+
+        public LoopbackServer(int port, Func<string, Task<string>> respond)
+        {
+            _listener = new(IPAddress.Loopback, port);
+            _listener.Start();
+            Address = $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/";
+            _worker = RunAsync(respond);
+        }
+
+        private async Task RunAsync(Func<string, Task<string>> respond)
+        {
+            while (!_stop.IsCancellationRequested)
+            {
+                using TcpClient socket = await _listener.AcceptTcpClientAsync(_stop.Token);
+                using NetworkStream stream = socket.GetStream();
+                using StreamReader reader = new(stream, leaveOpen: true);
+                string? line = await reader.ReadLineAsync(_stop.Token);
+                if (line is null)
+                    continue;
+                while (!string.IsNullOrEmpty(await reader.ReadLineAsync(_stop.Token))) { }
+                string body = await respond(line.Split(' ')[1]);
+                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}"));
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _stop.Cancel();
+            try { await _worker; }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+            finally { _listener.Stop(); _stop.Dispose(); }
+        }
+    }
+}
