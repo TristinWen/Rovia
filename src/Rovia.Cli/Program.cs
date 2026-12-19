@@ -83,7 +83,7 @@ internal static partial class RoviaCli
             };
         }
         catch (Exception exception) when (exception is ProxyLinkParseException or InvalidOperationException or IOException or
-                                          HttpRequestException or TaskCanceledException or TimeoutException or Win32Exception or System.Text.Json.JsonException or ArgumentException or NotSupportedException)
+                                          HttpRequestException or OperationCanceledException or TimeoutException or Win32Exception or System.Text.Json.JsonException or ArgumentException or NotSupportedException)
         {
             string message = args[0].ToLowerInvariant() is "import" or "subscription-add" or "check-config" or "xhttp-profiles"
                 ? "Check the supplied input, permissions and local configuration." : exception.Message;
@@ -211,6 +211,7 @@ internal static partial class RoviaCli
             FileName               = executable,
             UseShellExecute        = false,
             CreateNoWindow         = true,
+            RedirectStandardInput  = true,
             RedirectStandardError  = true,
             RedirectStandardOutput = true
         };
@@ -222,33 +223,54 @@ internal static partial class RoviaCli
             startInfo.Environment["ROVIA_ROUTE_POLICY"] = "stable";
         if (!automatic)
             startInfo.ArgumentList.Add(args[1]);
+        DateTimeOffset deadline = DateTimeOffset.UtcNow + StartupHandoff.MaximumDuration;
+        using CancellationTokenSource timeout = new(StartupHandoff.MaximumDuration);
         using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start the Rovia background host.");
-        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddMinutes(2);
-        string statePath        = Path.Combine(dataDirectory, "runtime-state.json");
-        while (DateTimeOffset.UtcNow < deadline)
+        Task<string> errors = process.StandardError.ReadToEndAsync();
+        RuntimeStateStore store = new(Path.Combine(dataDirectory, "runtime-state.json"));
+        bool detached = false;
+        try
         {
-            if (new RuntimeStateStore(statePath).Read() is { IsRunning: true } state && state.ProcessId == process.Id)
-            {
-                if (!quiet)
-                    Console.WriteLine($"connected {state.NodeName} via {state.LocalEndpoint}");
-                return 0;
-            }
-            if (process.HasExited)
-            {
-                string error = await process.StandardError.ReadToEndAsync();
-                throw new InvalidOperationException(string.IsNullOrWhiteSpace(error)
-                    ? "Rovia background host exited before becoming ready."
-                    : error.Trim());
-            }
-            await Task.Delay(250);
+            RuntimeState state = await StartupHandoff.AuthorizeAsync(process.StandardOutput, process.StandardInput,
+                process.Id, store.Read, deadline, timeout.Token);
+            detached = true;
+            if (!quiet)
+                Console.WriteLine($"connected {state.NodeName} via {state.LocalEndpoint}");
+            return 0;
         }
-        throw new TimeoutException("Rovia background host did not become ready within two minutes.");
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            throw new TimeoutException("Rovia background host did not become ready within two minutes.");
+        }
+        catch (EndOfStreamException)
+        {
+            string error = await errors.WaitAsync(TimeSpan.FromSeconds(3));
+            throw new InvalidOperationException(string.IsNullOrWhiteSpace(error)
+                ? "Rovia background host exited before becoming ready."
+                : error.Trim());
+        }
+        finally
+        {
+            // Closing only this child's input revokes any pending activation. The host owns cleanup.
+            try { process.StandardInput.Close(); }
+            catch (IOException) { }
+            if (!detached)
+            {
+                using CancellationTokenSource drain = new(TimeSpan.FromSeconds(10));
+                try { await process.WaitForExitAsync(drain.Token); }
+                catch (OperationCanceledException) { /* A blocked host still cannot commit after expiry. */ }
+            }
+        }
     }
 
     private static async Task<int> RunHostAsync(string[] args, JsonNodeRepository repository, string dataDirectory, bool automatic)
     {
         if (!automatic)
             RequireArguments(args, 2, "host requires a node identifier.");
+        if (!Console.IsInputRedirected || !Console.IsOutputRedirected)
+            throw new InvalidOperationException("Start the background host with connect or connect-auto.");
+        using StartupHandoff startup = await StartupHandoff.BeginAsync(Console.In, Console.Out);
+        startup.CheckDeadline();
         using Mutex runtimeMutex = new(false, $"Rovia.Runtime.{Environment.UserName}", out bool ownsRuntime);
         if (!ownsRuntime)
             throw new InvalidOperationException("Another Rovia runtime is already connected or connecting.");
@@ -267,7 +289,7 @@ internal static partial class RoviaCli
         IReadOnlyList<ProxyNode> candidates;
         if (automatic)
         {
-            candidates = (await engine.RankNodesAsync())
+            candidates = (await engine.RankNodesAsync(startup.Token))
                 .Where(route => route.Health.State != NodeHealthState.Offline)
                 .Select(route => route.Node)
                 .ToArray();
@@ -284,13 +306,19 @@ internal static partial class RoviaCli
         BackendStatus? status                  = null;
         EgressVerificationResult? verification = null;
         List<string> failures                  = [];
-        await foreach (ProxyNode candidate in ResolvedEndpointCandidateFactory.ExpandOnDemandAsync(candidates))
+        // TUN starts with the backend. The system proxy can wait until egress has been verified.
+        if (requestedOptions.Mode == SingBoxConnectionMode.Tun)
+            await startup.RequestActivationAsync();
+        await foreach (ProxyNode candidate in ResolvedEndpointCandidateFactory.ExpandOnDemandAsync(candidates,
+            cancellationToken: startup.Token))
         {
+            startup.CheckDeadline();
             try
             {
-                await engine.ConnectAsync(candidate);
-                BackendStatus candidateStatus = await engine.GetStatusAsync();
-                EgressVerificationResult candidateVerification = await new MultiTargetEgressVerifier(new HttpEgressProbe()).VerifyAsync(candidateStatus.LocalEndpoint!);
+                await engine.ConnectAsync(candidate, startup.Token);
+                BackendStatus candidateStatus = await engine.GetStatusAsync(startup.Token);
+                EgressVerificationResult candidateVerification = await new MultiTargetEgressVerifier(new HttpEgressProbe())
+                    .VerifyAsync(candidateStatus.LocalEndpoint!, startup.Token);
                 if (!candidateVerification.Success)
                 {
                     failures.Add($"{DisplayName(candidate)}: {candidateVerification.Message}");
@@ -367,10 +395,14 @@ internal static partial class RoviaCli
         Console.CancelKeyPress += cancel;
         try
         {
+            if (requestedOptions.Mode == SingBoxConnectionMode.SystemProxy)
+                await startup.RequestActivationAsync();
+            startup.CheckDeadline();
             using IDisposable? proxyLease = OperatingSystem.IsWindows() && requestedOptions.Mode == SingBoxConnectionMode.SystemProxy
                 ? SystemProxyLease.Activate(new WindowsSystemProxySettings(), snapshotPath, $"127.0.0.1:{requestedOptions.ListenPort}")
                 : null;
             session.PublishRoute(node, status, connected);
+            await startup.CommitAsync();
             log.Write("Information", "runtime.connected", $"Connected node {node.Id} on local port {requestedOptions.ListenPort}.");
             workers.Add(supervisor.RunAsync(message =>
             {
