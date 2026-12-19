@@ -1,4 +1,7 @@
+using System.Text;
+using System.Text.Json;
 using Rovia.Config.Storage;
+using Rovia.Config.Subscriptions;
 using Rovia.Core.Abstractions;
 using Rovia.Core.Models;
 
@@ -7,6 +10,118 @@ namespace Rovia.Config.Tests;
 /// <summary>Validates durable JSON node storage.</summary>
 public sealed class JsonNodeRepositoryTests
 {
+    [Fact]
+    public void Constructor_LeavesProtectedPasswordOnlyCredentialsUntouched()
+    {
+        using TemporaryDirectory directory = new();
+        string path = Path.Combine(directory.Path, "nodes.json");
+        ProxyNode stored = new() { Protocol = ProxyProtocol.Trojan, Credentials = new("", "test:cHc=") };
+        File.WriteAllText(path, JsonSerializer.Serialize(new[] { stored }));
+
+        TestProtector protector = new();
+        JsonNodeRepository repository = new(path, protector);
+
+        Assert.Equal(0, protector.ProtectionCount);
+        Assert.Equal("pw", Assert.Single(repository.GetAll()).Credentials.Password);
+    }
+
+    [Fact]
+    public void AddRange_ProtectFailureLeavesNoPartialWriteOrTemporaryFile()
+    {
+        using TemporaryDirectory directory = new();
+        string path = Path.Combine(directory.Path, "nodes.json");
+        TestProtector protector = new();
+        JsonNodeRepository repository = new(path, protector);
+        repository.Add(new() { Id = "existing" });
+        string previous = File.ReadAllText(path);
+        protector.FailAfter = 2;
+
+        Assert.Throws<IOException>(() => repository.AddRange([new() { Id = "new" }]));
+
+        Assert.Equal(previous, File.ReadAllText(path));
+        Assert.Empty(Directory.GetFiles(directory.Path, "*.tmp"));
+    }
+
+    [Fact]
+    public void SubscriptionStore_CorruptProtectedSourcesFailWithoutRewritingOrLeaking()
+    {
+        using TemporaryDirectory directory = new();
+        string path = Path.Combine(directory.Path, "subscriptions.json");
+        const string broken = """[{"Source":"test:invalid-value"}]""";
+        File.WriteAllText(path, broken);
+        JsonSubscriptionStore store = new(path, new TestProtector());
+
+        IOException error = Assert.Throws<IOException>(() => store.GetAll());
+
+        Assert.DoesNotContain("invalid-value", error.Message);
+        Assert.Equal(broken, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void AddRange_UpsertsOncePerUniqueNodeAndKeepsOtherEntries()
+    {
+        using TemporaryDirectory directory = new();
+        string path = Path.Combine(directory.Path, "nodes.json");
+        TestProtector protector = new();
+        JsonNodeRepository repository = new(path, protector);
+        repository.Add(new() { Id = "unrelated", Host = "manual.example" });
+        int previous = protector.ProtectionCount;
+        repository.AddRange([
+            new() { Id = "a", Host = "one.example" },
+            new() { Id = "b", Host = "two.example" },
+            new() { Id = "a", Host = "updated.example" }
+        ]);
+
+        Assert.Equal(3, protector.ProtectionCount - previous);
+        Assert.Equal(3, repository.GetAll().Count);
+        Assert.Equal("updated.example", repository.Get("a")?.Host);
+        Assert.Equal("manual.example", repository.Get("unrelated")?.Host);
+    }
+
+    [Fact]
+    public void Sources_LegacyUrlsMigrateAndStillMatchForReplacementAndRemoval()
+    {
+        using TemporaryDirectory directory = new();
+        string path = Path.Combine(directory.Path, "nodes.json");
+        Uri source = new("https://example.com/sub?token=private-value");
+        ProxyNode legacy = new()
+        {
+            Id = "saved", Name = "My label",
+            Metadata = new Dictionary<string, string> { ["subscriptionSource"] = source.ToString() }
+        };
+        File.WriteAllText(path, JsonSerializer.Serialize(new[] { legacy }));
+
+        JsonNodeRepository repository = new(path);
+        Assert.DoesNotContain("private-value", File.ReadAllText(path));
+        Assert.Equal(SubscriptionDefinition.SourceId(source), repository.Get("saved")!.Metadata["subscriptionSource"]);
+        repository.ReplaceSubscription(source.ToString(), [legacy with { Name = "Incoming label" }]);
+        Assert.Equal("My label", repository.Get("saved")!.Name);
+        Assert.DoesNotContain("private-value", File.ReadAllText(path));
+        repository.ReplaceSubscription(source.ToString(), []);
+        Assert.Empty(repository.GetAll());
+    }
+
+    [Fact]
+    public void SubscriptionStore_MigratesPlaintextSourcesAndRemovesLegacyUrlErrors()
+    {
+        using TemporaryDirectory directory = new();
+        string path = Path.Combine(directory.Path, "subscriptions.json");
+        Uri source = new("https://example.com/private-value?token=URL%2Fencoded");
+        SubscriptionDefinition legacy = new() { Source = source, LastError = $"Error contacting {source}" };
+        File.WriteAllText(path, JsonSerializer.Serialize(new[] { legacy }));
+
+        JsonSubscriptionStore store = new(path, new TestProtector());
+        SubscriptionDefinition restored = Assert.Single(store.GetAll());
+        Assert.Equal(source.OriginalString, restored.Source.OriginalString);
+        Assert.DoesNotContain("private-value", restored.ToString());
+        Assert.Equal("Subscription refresh failed.", restored.LastError);
+        Assert.DoesNotContain("private-value", File.ReadAllText(path));
+        store.Upsert(restored with { Name = "Primary", LastError = $"Error contacting {source}" });
+        Assert.DoesNotContain("private-value", File.ReadAllText(path));
+        Assert.Equal(source.OriginalString, Assert.Single(new JsonSubscriptionStore(path, new TestProtector()).GetAll()).Source.OriginalString);
+        Assert.Throws<IOException>(() => new JsonSubscriptionStore(path).GetAll());
+    }
+
     [Fact]
     public void GetAll_ReloadsChangesWrittenByAnotherProcessInstance()
     {
@@ -88,7 +203,7 @@ public sealed class JsonNodeRepositoryTests
 
             Assert.Equal("uuid", protectedRepository.Get("secret")?.Credentials?.Username);
             Assert.DoesNotContain("\"uuid\"", File.ReadAllText(path));
-            Assert.Contains("test:uuid", File.ReadAllText(path));
+            Assert.Contains("test:dXVpZA==", File.ReadAllText(path));
         }
         finally
         {
@@ -97,10 +212,18 @@ public sealed class JsonNodeRepositoryTests
         }
     }
 
+    /// <summary>Uses a reversible marker to exercise storage transformations without OS APIs.</summary>
     private sealed class TestProtector : ICredentialProtector
     {
-        public string Protect(string value) => IsProtected(value) ? value : $"test:{value}";
-        public string Unprotect(string value) => IsProtected(value) ? value[5..] : value;
+        public int ProtectionCount { get; private set; }
+        public int FailAfter { get; set; } = int.MaxValue;
+        public string Protect(string value)
+        {
+            if (++ProtectionCount > FailAfter)
+                throw new IOException("Simulated write failure.");
+            return IsProtected(value) ? value : "test:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
+        }
+        public string Unprotect(string value) => IsProtected(value) ? Encoding.UTF8.GetString(Convert.FromBase64String(value[5..])) : value;
         public bool IsProtected(string value) => value.StartsWith("test:", StringComparison.Ordinal);
     }
 }

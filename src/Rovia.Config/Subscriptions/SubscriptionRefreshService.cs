@@ -17,9 +17,10 @@ public sealed class SubscriptionRefreshService(
             subscriptions.Upsert(definition with { LastRefreshedAt = DateTimeOffset.UtcNow, LastError = null });
             return result;
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException)
+        catch (IOException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            subscriptions.Upsert(definition with { LastError = exception.Message });
+            string error = exception is SubscriptionImportException ? exception.Message : "Failed to save subscription data.";
+            subscriptions.Upsert(definition with { LastError = error });
             throw;
         }
     }

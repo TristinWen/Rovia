@@ -34,12 +34,16 @@ internal static class RoviaCli
             return args.Length == 0 ? 1 : 0;
         }
 
-        string dataDirectory = Environment.GetEnvironmentVariable("ROVIA_DATA_DIR")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rovia");
-        JsonNodeRepository repository = new(Path.Combine(dataDirectory, "nodes.json"), new WindowsCredentialProtector());
-        JsonSubscriptionStore subscriptions = new(Path.Combine(dataDirectory, "subscriptions.json"));
+        if (args[0].Equals("runtime-info", StringComparison.OrdinalIgnoreCase))
+            return ShowRuntimeInfo();
+
         try
         {
+            string dataDirectory = Environment.GetEnvironmentVariable("ROVIA_DATA_DIR")
+                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rovia");
+            WindowsCredentialProtector protector = new();
+            JsonNodeRepository repository        = new(Path.Combine(dataDirectory, "nodes.json"), protector);
+            JsonSubscriptionStore subscriptions  = new(Path.Combine(dataDirectory, "subscriptions.json"), protector);
             return args[0].ToLowerInvariant() switch
             {
                 "import"       => Import(args, repository),
@@ -64,7 +68,6 @@ internal static class RoviaCli
                 "export-diagnostics" => ExportDiagnostics(args, dataDirectory),
                 "check-config" => CheckConfig(args, repository, dataDirectory),
                 "xhttp-profiles" => GenerateXhttpProfiles(args, repository),
-                "runtime-info" => ShowRuntimeInfo(),
                 _              => Unknown(args[0])
             };
         }
@@ -78,8 +81,8 @@ internal static class RoviaCli
 
     private static int Import(string[] args, JsonNodeRepository repository)
     {
-        RequireArguments(args, 2, "import requires a VLESS share link.");
-        ProxyNode node = new VlessLinkParser().Parse(args[1]);
+        RequireArguments(args, 2, "import requires a VLESS, Trojan, VMess or Shadowsocks share link.");
+        ProxyNode node = ProxyLinkParsers.Parse(args[1]);
         repository.Add(node);
         Console.WriteLine($"imported {node.Id} {DisplayName(node)}");
         return 0;
@@ -111,7 +114,7 @@ internal static class RoviaCli
             throw new InvalidOperationException("Subscription URL must use HTTP or HTTPS.");
         SubscriptionDefinition definition = new()
         {
-            Id     = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(source.ToString())))[..24].ToLowerInvariant(),
+            Id     = SubscriptionDefinition.SourceId(source),
             Name   = args[1],
             Source = source
         };
@@ -163,7 +166,7 @@ internal static class RoviaCli
     private static SubscriptionRefreshService CreateSubscriptionService(
         JsonNodeRepository repository,
         JsonSubscriptionStore subscriptions) => new(subscriptions, repository,
-            new([new VlessLinkParser(), new TrojanLinkParser(), new VmessLinkParser(), new ShadowsocksLinkParser()]));
+            new(ProxyLinkParsers.CreateDefault()));
 
     private static async Task<int> ProbeAsync(JsonNodeRepository repository)
     {
@@ -374,7 +377,7 @@ internal static class RoviaCli
         RuntimeLog log,
         CancellationToken cancellationToken)
     {
-        JsonSubscriptionStore subscriptions = new(Path.Combine(dataDirectory, "subscriptions.json"));
+        JsonSubscriptionStore subscriptions = new(Path.Combine(dataDirectory, "subscriptions.json"), new WindowsCredentialProtector());
         SubscriptionRefreshService service   = CreateSubscriptionService(repository, subscriptions);
         using PeriodicTimer timer             = new(TimeSpan.FromMinutes(5));
         do
@@ -597,7 +600,7 @@ internal static class RoviaCli
 
     private static void PrintUsage() => Console.WriteLine("""
         Rovia CLI
-          rovia import <vless-link>
+          rovia import <share-link>  (VLESS, Trojan, VMess, Shadowsocks)
           rovia list
           rovia remove <node-id>
           rovia subscription-add <name> <url>
