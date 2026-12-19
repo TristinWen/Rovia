@@ -38,6 +38,47 @@ public sealed class ApplicationGuardTests
     }
 
     [Fact]
+    public void NeverAcceptsOrDeletesRulesLimitedToAnInterfaceAddressOrService()
+    {
+        foreach (GuardRule narrowed in new[]
+        {
+            Plan with { LocalAddresses = "192.0.2.1" }, Plan with { InterfaceTypes = "Wireless" },
+            Plan with { HasInterfaceFilter = true }, Plan with { ServiceName = "OtherService" }
+        })
+        {
+            Firewall firewall = new() { Rule = narrowed };
+            var guard = new ApplicationGuard(firewall);
+            Assert.Equal("conflict", guard.Status(Plan));
+            Assert.Throws<InvalidOperationException>(() => guard.Set(Plan, false));
+            Assert.Same(narrowed, firewall.Rule);
+        }
+    }
+
+    [Fact]
+    public void UnregisteredComRuleRoundTripsAndDetectsLocalNarrowing()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        // An in-memory COM object only. This never accesses or changes the system rule collection.
+        dynamic rule = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FWRule", true)!)!;
+        rule.Name = Plan.Name;
+        rule.Description = Plan.Owner;
+        rule.ApplicationName = Plan.Executable;
+        rule.Direction = Plan.Direction;
+        rule.Protocol = Plan.Protocol;
+        rule.Profiles = Plan.Profiles;
+        rule.RemoteAddresses = Plan.RemoteAddresses;
+        rule.Action = Plan.Action;
+        rule.Enabled = true;
+        GuardRule Snapshot() => WindowsApplicationFirewall.Snapshot((object)rule);
+        Firewall firewall = new() { Rule = Snapshot() };
+        var guard = new ApplicationGuard(firewall);
+        Assert.Equal("configured", guard.Status(Plan));
+        rule.LocalAddresses = "192.0.2.1";
+        firewall.Rule = Snapshot();
+        Assert.Equal("conflict", guard.Status(Plan));
+    }
+
+    [Fact]
     public void FailedReadbackRollsBackOnlyNewRule()
     {
         Firewall firewall = new() { Mutate = true };

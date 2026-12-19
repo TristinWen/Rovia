@@ -82,7 +82,7 @@
             </Grid>
             <WrapPanel Orientation="Horizontal">
               <Button Content="{x:Static local:Labels.Check}" Click="GuardClicked" Tag="status" Margin="0,0,10,8"/>
-              <Button Content="{x:Static local:Labels.Arm}" Click="GuardClicked" Tag="enable" Margin="0,0,10,8"/>
+              <Button x:Name="EnableGuard" Content="{x:Static local:Labels.Arm}" Click="GuardClicked" Tag="enable" Margin="0,0,10,8"/>
               <Button Content="{x:Static local:Labels.Disarm}" Click="GuardClicked" Tag="disable" Classes="danger" Margin="0,0,10,8"/>
             </WrapPanel>
             <TextBlock x:Name="FirewallState" Foreground="#8BD9FF" TextWrapping="Wrap"/>

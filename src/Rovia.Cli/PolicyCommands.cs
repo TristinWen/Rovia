@@ -1,4 +1,3 @@
-using System.Security.Principal;
 using Rovia.Config.Storage;
 using Rovia.Core.Policies;
 using Rovia.Platform.Windows.Security;
@@ -54,22 +53,26 @@ internal static partial class RoviaCli
             throw new ArgumentException();
         var plan = ApplicationGuard.Plan(words[1]);
         bool enable = words[0] == "enable";
+        bool requiresAdministrator = words[0] != "status";
+        bool isAdministrator = WindowsPrivileges.IsAdministrator;
+        bool targetExists = File.Exists(plan.Executable);
+        bool targetEligible = !enable || targetExists && Path.GetFileName(plan.Executable).ToLowerInvariant()
+            is not ("rovia.exe" or "rovia.desktop.exe" or "sing-box.exe" or "xray.exe");
         if (preview)
             return WriteAgentResult("guard", new
             {
-                action = words[0], rule = plan.Name, persistent = true, requiresAdministrator = true,
+                action = words[0], rule = plan.Name, persistent = true, requiresAdministrator, isAdministrator,
+                targetExists, targetEligible, supported = OperatingSystem.IsWindows(), trafficVerified = false,
                 scope = "one executable across Windows users", policy = "block outbound non-loopback IPv4 and IPv6",
                 limitations = "other local proxies, OS DNS and helper processes are outside this rule",
                 undo = "guard disable <same-path> --confirm"
             }, operationId: id, state: "planned");
         if (!OperatingSystem.IsWindows()) return WriteAgentResult("guard", errorCode: "unsupported_policy", operationId: id);
-        if (words[0] != "status")
+        if (requiresAdministrator)
         {
-            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-            if (!confirmed || !new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            if (!confirmed || !isAdministrator)
                 return WriteAgentResult("guard", errorCode: "access_denied", operationId: id);
-            if (enable && (!File.Exists(plan.Executable) || Path.GetFileName(plan.Executable).ToLowerInvariant()
-                is "rovia.exe" or "rovia.desktop.exe" or "sing-box.exe" or "xray.exe"))
+            if (!targetEligible)
                 throw new ArgumentException();
         }
         var guard = new ApplicationGuard(new WindowsApplicationFirewall());

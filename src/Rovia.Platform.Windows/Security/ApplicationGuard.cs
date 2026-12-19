@@ -7,7 +7,8 @@ namespace Rovia.Platform.Windows.Security;
 
 /// <summary>One persistent outbound rule for an executable that should only contact local proxies.</summary>
 public sealed record GuardRule(string Name, string Executable, string RemoteAddresses, string Owner,
-    bool Enabled = true, int Direction = 2, int Action = 0, int Protocol = 256, int Profiles = int.MaxValue);
+    bool Enabled = true, int Direction = 2, int Action = 0, int Protocol = 256, int Profiles = int.MaxValue,
+    string LocalAddresses = "*", string InterfaceTypes = "All", bool HasInterfaceFilter = false, string ServiceName = "");
 
 /// <summary>Small boundary for Windows firewall configuration and read-back tests.</summary>
 public interface IApplicationFirewall
@@ -116,11 +117,21 @@ public sealed class WindowsApplicationFirewall : IApplicationFirewall
         {
             if (!string.Equals((string)rule.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
             if (current is not null) throw new InvalidOperationException("Duplicate firewall rule.");
-            current = new GuardRule(name, (string?)rule.ApplicationName ?? "", (string?)rule.RemoteAddresses ?? "",
-                (string?)rule.Description ?? "", (bool)rule.Enabled, (int)rule.Direction, (int)rule.Action,
-                (int)rule.Protocol, (int)rule.Profiles);
+            current = Snapshot((object)rule);
         }
         return current;
+    }
+
+    internal static GuardRule Snapshot(object entry)
+    {
+        dynamic rule = entry;
+        object? interfaces = rule.Interfaces;
+        string types = (string?)rule.InterfaceTypes ?? "";
+        return new GuardRule((string)rule.Name, (string?)rule.ApplicationName ?? "", (string?)rule.RemoteAddresses ?? "",
+            (string?)rule.Description ?? "", (bool)rule.Enabled, (int)rule.Direction, (int)rule.Action,
+            (int)rule.Protocol, (int)rule.Profiles, (string?)rule.LocalAddresses ?? "",
+            types.Equals("All", StringComparison.OrdinalIgnoreCase) ? "All" : types,
+            interfaces is not (null or Array { Length: 0 }), (string?)rule.ServiceName ?? "");
     }
 
     public void Add(GuardRule plan)

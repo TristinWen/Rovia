@@ -163,13 +163,24 @@ public partial class NetworkToolsWindow : Window
         string label = action == "enable" ? Arm : Disarm;
         FirewallState.Text = "";
         if (path == "") { Feedback.Text = GuardTarget; return; }
-        if (action != "status" && !await ConfirmationDialog.ShowAsync(this, label, path + "\n" +
-            (action == "enable" ? GuardHint : Pick("This app could connect directly again.", "此程序将恢复直接访问网络的能力。")), label))
-            return;
         Tabs.IsEnabled = false;
         Feedback.Text = "";
         try
         {
+            if (action != "status")
+            {
+                var preview = await InvokeAsync("guard", action, path, "--dry-run");
+                if (!preview.GetProperty("supported").GetBoolean())
+                    Feedback.Text = Pick("Application protection requires Windows.", "应用断线保护需要 Windows。");
+                else if (!preview.GetProperty("targetEligible").GetBoolean())
+                    Feedback.Text = Pick("Choose an existing client executable outside Rovia and its backends.", "请选择已存在的客户端程序，不能选择 Rovia 或代理后端。");
+                else if (!preview.GetProperty("isAdministrator").GetBoolean())
+                    Feedback.Text = Pick("Run Rovia as administrator to change protection.", "请以管理员身份运行 Rovia 后再修改保护规则。");
+                if (!string.IsNullOrEmpty(Feedback.Text) || _closed.IsCancellationRequested) return;
+                if (!await ConfirmationDialog.ShowAsync(this, label, path + "\n" +
+                    (action == "enable" ? GuardHint : Pick("This app could connect directly again.", "此程序将恢复直接访问网络的能力。")), label))
+                    return;
+            }
             string[] options = action == "status" ? [] : ["--confirm"];
             var result = await InvokeAsync(["guard", action, path, .. options]);
             FirewallState.Text = result.GetProperty("status").GetString() switch

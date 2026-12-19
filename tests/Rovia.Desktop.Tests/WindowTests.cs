@@ -29,6 +29,32 @@ public sealed class WindowTests : IDisposable
     public void Dispose() => _directory.Delete(recursive: true);
 
     [AvaloniaFact]
+    public void GuardChecksEligibilityBeforeRequestingConfirmation()
+    {
+        CultureInfo.CurrentUICulture = new("en-US");
+        List<string[]> requests = [];
+        NetworkToolsWindow window = new(_directory.FullName, (_, args) =>
+        {
+            if (args[0] == "sessions") return Task.FromResult(new CommandResult(0,
+                """{"schemaVersion":1,"result":{"sessions":[]}}""", ""));
+            requests.Add(args);
+            return Task.FromResult(new CommandResult(0,
+                """{"schemaVersion":1,"result":{"targetEligible":true,"isAdministrator":false,"supported":true}}""", ""));
+        });
+        try
+        {
+            window.Show();
+            window.Tabs.SelectedIndex = 2;
+            string path = Path.Combine(_directory.FullName, "sample.exe");
+            window.PathText.Text = path;
+            window.EnableGuard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new[] { "guard", "enable", path, "--dry-run", "--json" }, Assert.Single(requests));
+            Assert.Contains("administrator", window.Feedback.Text);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task CancelReleasesReadinessControlsAndSignalsTheCli()
     {
         string directory = _directory.FullName;
