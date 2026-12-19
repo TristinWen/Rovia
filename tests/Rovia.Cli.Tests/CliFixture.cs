@@ -30,7 +30,7 @@ internal sealed class CliFixture : IDisposable
         }
     }));
 
-    public async Task<(int ExitCode, string Output)> RunAsync(string[] args, string? input = null)
+    public Process Start(string[] args)
     {
         ProcessStartInfo start = new()
         {
@@ -50,7 +50,12 @@ internal sealed class CliFixture : IDisposable
         start.Environment["ROVIA_DATA_DIR"] = DirectoryPath;
         start.Environment["ROVIA_MODE"] = "system-proxy";
         start.Environment["LANG"] = "de_DE.UTF-8";
-        using Process process = Process.Start(start)!;
+        return Process.Start(start)!;
+    }
+
+    public async Task<(int ExitCode, string Output)> RunAsync(string[] args, string? input = null)
+    {
+        using Process process = Start(args);
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(20));
         try
         {

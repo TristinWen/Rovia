@@ -28,6 +28,8 @@ internal static partial class RoviaCli
 {
     public static async Task<int> RunAsync(string[] args)
     {
+        if (args.FirstOrDefault()?.Equals("mcp", StringComparison.OrdinalIgnoreCase) == true)
+            return await RunMcpAsync(args);
         if (await TryExtensionAsync(args) is int exitCode)
             return exitCode;
         if (args.Contains("--json") || args.Contains("--dry-run") || args.Contains("--wait") || args.Contains("--operation-id") ||
@@ -665,6 +667,7 @@ internal static partial class RoviaCli
 
     private static void PrintUsage() => Console.WriteLine("""
         Rovia CLI
+          rovia mcp [--stdio]
           rovia capabilities --json
           rovia <command> --json
           rovia connect <node-id> --dry-run --json
