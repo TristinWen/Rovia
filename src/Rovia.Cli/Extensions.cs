@@ -18,7 +18,7 @@ internal static partial class RoviaCli
         bool handled = operation switch
         {
             "import" or "subscription-add" => machine,
-            "run" => true,
+            "run" or "preflight" => true,
             "sessions" or "status" or "disconnect" when operation == "sessions" || prefix.Contains("--session") => true,
             "diagnose" when prefix.Contains("--target") => true,
             "privacy" => true,
@@ -37,7 +37,7 @@ internal static partial class RoviaCli
             return operation switch
             {
                 "import" or "subscription-add" => await ProtectedImportAsync(command, directory, operationId),
-                "run" => await RunTaskAsync(command, directory, operationId),
+                "run" or "preflight" => await RunTaskAsync(command, directory, operationId),
                 "sessions" or "status" or "disconnect" when operation == "sessions" || prefix.Contains("--session") => await SessionCommandAsync(command, directory, operationId),
                 "diagnose" when prefix.Contains("--target") => await TargetCommandAsync(command, directory, operationId),
                 "privacy" => await PrivacyCommandAsync(command, directory, operationId),

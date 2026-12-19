@@ -21,6 +21,8 @@ internal static partial class RoviaCli
 
     private static AgentError AgentFailure(string code) => code switch
     {
+        "invalid_workload" => new(code, "Check the workload name, version, targets and thresholds.", false),
+        "workload_rejected" => new(code, "No candidate met all requirements. Review each trial before starting a task.", false),
         "unsupported_policy" => new(code, "This backend or task cannot enforce the requested policy.", false),
         "profile_not_found" => new(code, "Choose a saved route.", false),
         "profile_ambiguous" => new(code, "Select a unique route ID.", false),
@@ -73,8 +75,8 @@ internal static partial class RoviaCli
     private static object AgentCapabilities() => new
     {
         mcp = new { transport = "stdio", readOnly = true, tools = McpTools.Select(tool => tool.Name).ToArray() },
-        operations = AgentOperations.Concat(["apps", "guard", "privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
-        dryRun = new[] { "apps", "guard", "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
+        operations = AgentOperations.Concat(["preflight", "apps", "guard", "privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
+        dryRun = new[] { "preflight", "apps", "guard", "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
         wait = new[] { "disconnect" },
         desktopProtocol = RuntimeProtocol.Version,
         modes = new[]
@@ -83,7 +85,7 @@ internal static partial class RoviaCli
             new { backend = "sing-box", trafficMode = "tun", customRouting = true },
             new { backend = "xray", trafficMode = "system-proxy", customRouting = false }
         },
-        externalRequests = new[] { "rank", "probe", "diagnose", "speed-test", "connect", "connect-auto", "privacy --test", "run", "subscription-add" }
+        externalRequests = new[] { "preflight", "rank", "probe", "diagnose", "speed-test", "connect", "connect-auto", "privacy --test", "run", "subscription-add" }
     };
 
     private static async Task<int> RunAgentCommandAsync(string[] args)

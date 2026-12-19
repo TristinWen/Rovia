@@ -17,7 +17,10 @@ internal static partial class RoviaCli
 {
     private static async Task<int> RunTaskAsync(string[] args, string dataDirectory, string operationId)
     {
-        bool json = args.TakeWhile(arg => arg != "--").Contains("--json");
+        bool checkOnly = args[0].Equals("preflight", StringComparison.OrdinalIgnoreCase);
+        string operation = checkOnly ? "preflight" : "run";
+        WorkloadRequest? request = null;
+        bool json = checkOnly || args.TakeWhile(arg => arg != "--").Contains("--json");
         string? sessionId = null;
         using CancellationTokenSource lifetime = new();
         using CancellationTokenSource startup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -25,11 +28,16 @@ internal static partial class RoviaCli
         Console.CancelKeyPress += cancel;
         try
         {
-            TaskLaunch launch = TaskLaunch.Parse(args);
+            request = WorkloadRequest.Parse(args, dataDirectory, checkOnly);
+            TaskLaunch launch = request.Launch;
+            WorkloadGate? gate = request.Gate;
             startup.CancelAfter(launch.Timeout);
             string path = Path.Combine(dataDirectory, "nodes.json");
             string routingPath = Path.Combine(dataDirectory, "routing.json");
             SingBoxOptions routing = CreateOptions(dataDirectory);
+            // A rule matching the sampler differently from the client would invalidate its evidence.
+            if (gate is not null && routing.RoutingRules.Any(r => r.Action == RouteAction.Direct || r.ProcessNames.Count > 0))
+                throw new TaskRouteException("unsupported_policy");
             bool hasPolicy = File.Exists(routingPath) || routing.RoutingRules.Count != 0;
             IReadOnlyList<ProxyNode> nodes = launch.DryRun
                 ? JsonNodeRepository.ReadRouteMetadata(path)
@@ -40,20 +48,23 @@ internal static partial class RoviaCli
             {
                 var plan = new
                 {
-                    mode = "task",
-                    affectedApplications = new[] { "specified child and its proxy-aware descendants" },
+                    mode = checkOnly ? "preflight" : "task",
+                    workload = request.Plan?.Needs.Select((n, slot) => new { slot, n.FirstByteMs, n.MaxGapMs }),
+                    candidateLimit = gate is null ? candidates.Length : Math.Min(candidates.Length, WorkloadGate.CandidateLimit),
+                    launchesChild = !checkOnly,
+                    affectedApplications = checkOnly ? [] : new[] { "specified child and its proxy-aware descendants" },
                     backend = candidates.Select(n => TaskLaunch.UsesXray(n) ? "Xray" : "sing-box").Distinct().ToArray(),
                     dnsPolicy = TaskDnsPolicy(candidates, routing),
                     routingRules = routing.RoutingRules.Count,
                     mayRouteDirect = routing.RoutingRules.Any(rule => rule.Action == RouteAction.Direct),
-                    requiredPermissions = new[] { "read saved route", "start backend and child", "bind loopback", "verify HTTP egress" },
-                    undo = "Stop the child or press Ctrl+C. No system settings change.",
+                    requiredPermissions = checkOnly ? ["read saved route", "start backend", "verify egress and services"] : new[] { "read saved route", "start backend and child", "bind loopback", "verify HTTP egress" },
+                    undo = checkOnly ? "The temporary proxy stops after validation." : "Stop the child or press Ctrl+C. No system settings change.",
                     coverage = TaskCoverage,
                     strict = false,
                     startupTimeoutMs = launch.Timeout.TotalMilliseconds
                 };
                 if (json)
-                    return WriteAgentResult("run", plan, operationId: operationId, state: "planned");
+                    return WriteAgentResult(operation, plan, operationId: operationId, state: "planned");
                 Console.WriteLine($"Child only via {string.Join(" / ", plan.backend)}. {plan.dnsPolicy} {plan.coverage}");
                 Console.WriteLine($"Permissions: {string.Join(", ", plan.requiredPermissions)}. {plan.undo}");
                 return 0;
@@ -64,11 +75,12 @@ internal static partial class RoviaCli
             string directory = sessions.SessionDirectory(sessionId);
             WindowsTaskJob.AttachCurrentLauncher();
             PrivateTaskDirectory.Create(directory);
+            int exit;
             try
             {
                 await using TaskSessionHost host = new(sessions, sessionId, routing.DnsPolicy.ProxyRemoteQueries, lifetime);
                 startup.Token.ThrowIfCancellationRequested();
-                Console.Error.WriteLine($"Rovia task {sessionId}, operation {operationId}. {TaskCoverage}");
+                if (!checkOnly) Console.Error.WriteLine($"Rovia task {sessionId}, operation {operationId}. {TaskCoverage}");
                 ProxyBackendRouter CreateTaskBackend(int port) => new(dataDirectory,
                     routing with
                     {
@@ -88,17 +100,22 @@ internal static partial class RoviaCli
                 }
                 TaskRouteRunner runner = new(CreateTaskBackend, new MultiTargetEgressVerifier(new HttpEgressProbe()),
                     host.ClearBackendConfigs);
-                return await runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, route =>
+                if (gate is not null) candidates = candidates.Take(WorkloadGate.CandidateLimit).ToArray();
+                exit = await runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, route =>
                 {
                     startup.CancelAfter(Timeout.InfiniteTimeSpan);
                     host.Ready(route);
-                });
+                }, gate is null ? null : gate.AcceptAsync, checkOnly);
             }
             finally
             {
                 if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
                     Directory.Delete(directory);
             }
+            if (checkOnly)
+                return WriteAgentResult(operation, new { trials = gate!.Trials, launched = false }, sessionId,
+                    operationId: operationId, state: "passed");
+            return exit;
         }
         catch (Exception error)
         {
@@ -110,7 +127,8 @@ internal static partial class RoviaCli
                 _ => "backend_failed"
             };
             if (json)
-                return WriteAgentResult("run", sessionId: sessionId, errorCode: code, operationId: operationId);
+                return WriteAgentResult(operation, request?.Gate is { } attempted ? new { trials = attempted.Trials, launched = false } : null,
+                    sessionId, errorCode: code, operationId: operationId);
             Console.Error.WriteLine($"Rovia task {operationId}: {code}.");
             return code == "cancelled" ? 130 : 2;
         }

@@ -710,7 +710,8 @@ internal static partial class RoviaCli
           rovia guard enable|disable|status <absolute.exe> [--dry-run|--confirm] --json
           rovia sessions --json
           rovia status|disconnect --session <id> [--wait] --json
-          rovia run --profile <id|alias|auto> [--dry-run --json] -- <program> [args]
+          rovia preflight --profile <id|alias|auto> --workload <name> [--dry-run] --json
+          rovia run --profile <id|alias|auto> [--workload <name>] [--dry-run --json] -- <program> [args]
           rovia <command> --json
           rovia connect <node-id> --dry-run --json
           rovia disconnect --wait --json

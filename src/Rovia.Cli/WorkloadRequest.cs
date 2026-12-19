@@ -1,0 +1,45 @@
+using Rovia.Runtime.Diagnostics;
+using Rovia.Runtime.Tasks;
+
+internal static partial class RoviaCli
+{
+    /// <summary>Only consume flags before the separator. Check-only mode never accepts a child.</summary>
+    private sealed record WorkloadRequest(TaskLaunch Launch, WorkloadPlan? Plan, WorkloadGate? Gate)
+    {
+        public static WorkloadRequest Parse(string[] args, string directory, bool checkOnly)
+        {
+            int split = Array.IndexOf(args, "--");
+            if (checkOnly && split >= 0) throw new TaskRouteException("invalid_arguments");
+            if (split < 0) split = args.Length;
+            string? name = null;
+            List<string> flags = [args[0]];
+            for (int i = 1; i < split; i++)
+            {
+                if (args[i] == "--workload")
+                {
+                    if (name != null || ++i >= split || args[i].StartsWith("--", StringComparison.Ordinal))
+                        throw new TaskRouteException("invalid_arguments");
+                    name = args[i];
+                }
+                else if (!checkOnly || args[i] != "--json") flags.Add(args[i]);
+            }
+            if (checkOnly && (name is null || args.Count(arg => arg == "--json") > 1))
+                throw new TaskRouteException("invalid_arguments");
+            // The placeholder is never a command. TaskRouteRunner returns before creating a process.
+            TaskLaunch launch = TaskLaunch.Parse(checkOnly ? [.. flags, "--", "<check-only>"] : [.. flags, .. args[split..]]);
+            if (name is null) return new(launch, null, null);
+            WorkloadPlan plan;
+            try { plan = WorkloadPlan.Load(directory, name); }
+            catch (Exception ex) when (IsDiagnosticConfigFailure(ex) || ex is InvalidDataException)
+            { throw new TaskRouteException("invalid_workload"); }
+            return new(launch, plan, ResolveWorkload(directory, plan));
+        }
+    }
+
+    private static WorkloadGate ResolveWorkload(string directory, WorkloadPlan plan)
+    {
+        try { return new(plan, ReadDiagnosticSettings<ServiceTargets>(directory, "service-targets.json")); }
+        catch (Exception ex) when (IsDiagnosticConfigFailure(ex))
+        { throw new TaskRouteException("target_not_configured"); }
+    }
+}
