@@ -66,11 +66,9 @@ public sealed class SingBoxConfigBuilder
     private static JsonObject BuildRoute(IReadOnlyList<RoutingRule> rules, bool tun)
     {
         JsonArray mapped = [];
-        if (tun)
-            mapped.Add(new JsonObject
-            {
-                ["inbound"] = "tun-in", ["port"] = 53, ["action"] = "hijack-dns"
-            });
+        // Preserve first-match blocks on port 53. A matching allow still uses the tunnel resolver.
+        bool orderedDns = tun && rules.Any(rule => rule.Action == RouteAction.Block);
+        List<JsonObject> ordinary = [];
         foreach (RoutingRule rule in rules)
         {
             if (rule.Domains.Count + rule.DomainSuffixes.Count + rule.IpCidrs.Count + rule.ProcessNames.Count == 0)
@@ -80,6 +78,14 @@ public sealed class SingBoxConfigBuilder
             AddArray(result, "domain_suffix", rule.DomainSuffixes);
             AddArray(result, "ip_cidr", rule.IpCidrs);
             AddArray(result, "process_name", rule.ProcessNames);
+            if (orderedDns)
+            {
+                var dns = result.DeepClone().AsObject();
+                dns["inbound"] = "tun-in";
+                dns["port"] = 53;
+                dns["action"] = rule.Action == RouteAction.Block ? "reject" : "hijack-dns";
+                mapped.Add(dns);
+            }
             if (rule.Action == RouteAction.Block)
                 result["action"] = "reject";
             else
@@ -87,8 +93,13 @@ public sealed class SingBoxConfigBuilder
                 result["action"]   = "route";
                 result["outbound"] = rule.Action == RouteAction.Direct ? "direct" : "proxy";
             }
-            mapped.Add(result);
+            ordinary.Add(result);
         }
+        if (tun)
+        {
+            mapped.Add(new JsonObject { ["inbound"] = "tun-in", ["port"] = 53, ["action"] = "hijack-dns" });
+        }
+        foreach (JsonObject rule in ordinary) mapped.Add(rule);
         JsonObject route = new() { ["rules"] = mapped, ["final"] = "proxy", ["default_domain_resolver"] = "local" };
         // Keep the backend's own outbound connections off its virtual default route.
         if (tun) route["auto_detect_interface"] = true;

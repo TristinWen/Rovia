@@ -114,6 +114,37 @@ public sealed class SingBoxConfigBuilderTests
     }
 
     [Fact]
+    public void Build_PreservesOrderedBlocksBeforeHandlingTunnelDns()
+    {
+        ProxyNode node = new() { Protocol = ProxyProtocol.Trojan, Host = "node.invalid", Port = 443, Credentials = new("", "test") };
+        SingBoxOptions options = new()
+        {
+            Mode = SingBoxConnectionMode.Tun,
+            RoutingRules =
+            [
+                new() { ProcessNames = ["allowed.exe"], Action = RouteAction.Direct },
+                new() { IpCidrs = ["192.0.2.0/24"], Action = RouteAction.Block }
+            ]
+        };
+        using var document = JsonDocument.Parse(new SingBoxConfigBuilder().Build(node, options));
+        var rules = document.RootElement.GetProperty("route").GetProperty("rules");
+        Assert.Equal(5, rules.GetArrayLength());
+        foreach (var rule in rules.EnumerateArray().Take(3))
+        {
+            Assert.Equal("tun-in", rule.GetProperty("inbound").GetString());
+            Assert.Equal(53, rule.GetProperty("port").GetInt32());
+            Assert.False(rule.TryGetProperty("outbound", out _));
+        }
+        Assert.Equal("allowed.exe", rules[0].GetProperty("process_name")[0].GetString());
+        Assert.Equal("hijack-dns", rules[0].GetProperty("action").GetString());
+        Assert.Equal("reject", rules[1].GetProperty("action").GetString());
+        Assert.Equal("192.0.2.0/24", rules[1].GetProperty("ip_cidr")[0].GetString());
+        Assert.Equal("hijack-dns", rules[2].GetProperty("action").GetString());
+        Assert.Equal("direct", rules[3].GetProperty("outbound").GetString());
+        Assert.Equal("reject", rules[4].GetProperty("action").GetString());
+    }
+
+    [Fact]
     public void Build_MapsRoutingActionsAndLeakResistantDns()
     {
         ProxyNode node = new() { Protocol = ProxyProtocol.Vless, Host = "example.com", Port = 443, Credentials = new("11111111-1111-1111-1111-111111111111") };
