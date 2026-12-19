@@ -21,6 +21,8 @@ internal static partial class RoviaCli
 
     private static AgentError AgentFailure(string code) => code switch
     {
+        "receipt_not_found" => new(code, "Refresh local receipts.", false),
+        "workload_mismatch" => new(code, "Replay requires the same ordered targets.", false),
         "invalid_workload" => new(code, "Check the workload name, version, targets and thresholds.", false),
         "workload_rejected" => new(code, "No candidate met all requirements. Review each trial before starting a task.", false),
         "unsupported_policy" => new(code, "This backend or task cannot enforce the requested policy.", false),
@@ -75,7 +77,7 @@ internal static partial class RoviaCli
     private static object AgentCapabilities() => new
     {
         mcp = new { transport = "stdio", readOnly = true, tools = McpTools.Select(tool => tool.Name).ToArray() },
-        operations = AgentOperations.Concat(["preflight", "apps", "guard", "privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
+        operations = AgentOperations.Concat(["receipts", "preflight", "apps", "guard", "privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
         dryRun = new[] { "preflight", "apps", "guard", "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
         wait = new[] { "disconnect" },
         desktopProtocol = RuntimeProtocol.Version,

@@ -22,6 +22,7 @@ internal static partial class RoviaCli
         WorkloadRequest? request = null;
         bool json = checkOnly || args.TakeWhile(arg => arg != "--").Contains("--json");
         string? sessionId = null;
+        bool launched = false;
         using CancellationTokenSource lifetime = new();
         using CancellationTokenSource startup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         ConsoleCancelEventHandler cancel = (_, e) => { e.Cancel = true; lifetime.Cancel(); };
@@ -52,6 +53,7 @@ internal static partial class RoviaCli
                     workload = request.Plan?.Needs.Select((n, slot) => new { slot, n.FirstByteMs, n.MaxGapMs }),
                     candidateLimit = gate is null ? candidates.Length : Math.Min(candidates.Length, WorkloadGate.CandidateLimit),
                     launchesChild = !checkOnly,
+                    savesReceipt = gate is not null && !request.SkipHistory,
                     affectedApplications = checkOnly ? [] : new[] { "specified child and its proxy-aware descendants" },
                     backend = candidates.Select(n => TaskLaunch.UsesXray(n) ? "Xray" : "sing-box").Distinct().ToArray(),
                     dnsPolicy = TaskDnsPolicy(candidates, routing),
@@ -104,6 +106,7 @@ internal static partial class RoviaCli
                 exit = await runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, route =>
                 {
                     startup.CancelAfter(Timeout.InfiniteTimeSpan);
+                    launched = true;
                     host.Ready(route);
                 }, gate is null ? null : gate.AcceptAsync, checkOnly);
             }
@@ -112,8 +115,11 @@ internal static partial class RoviaCli
                 if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
                     Directory.Delete(directory);
             }
+            var saved = SaveReceipt(request, dataDirectory, checkOnly ? "passed" : exit == 0 ? "completed" : "child-error");
+            if (!checkOnly && saved.Storage != "off")
+                Console.Error.WriteLine($"Rovia receipt {saved.Id ?? saved.Storage}.");
             if (checkOnly)
-                return WriteAgentResult(operation, new { trials = gate!.Trials, launched = false }, sessionId,
+                return WriteAgentResult(operation, new { trials = gate!.Trials, launched, receiptId = saved.Id, storage = saved.Storage }, sessionId,
                     operationId: operationId, state: "passed");
             return exit;
         }
@@ -126,9 +132,13 @@ internal static partial class RoviaCli
                 OperationCanceledException or TimeoutException => "timeout",
                 _ => "backend_failed"
             };
+            var saved = request?.Gate is not null && sessionId is not null
+                ? SaveReceipt(request, dataDirectory, launched ? "interrupted" : code == "workload_rejected" ? "rejected" : "unavailable")
+                : (Id: (string?)null, Storage: "off");
             if (json)
-                return WriteAgentResult(operation, request?.Gate is { } attempted ? new { trials = attempted.Trials, launched = false } : null,
+                return WriteAgentResult(operation, request?.Gate is { } attempted ? new { trials = attempted.Trials, launched, receiptId = saved.Id, storage = saved.Storage } : null,
                     sessionId, errorCode: code, operationId: operationId);
+            if (saved.Storage != "off") Console.Error.WriteLine($"Rovia receipt {saved.Id ?? saved.Storage}.");
             Console.Error.WriteLine($"Rovia task {operationId}: {code}.");
             return code == "cancelled" ? 130 : 2;
         }
