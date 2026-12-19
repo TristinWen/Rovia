@@ -31,8 +31,9 @@ public sealed class ConfirmationDialog : Window
             HorizontalAlignment = HorizontalAlignment.Right,
             Spacing             = 8
         };
-        Button cancel = new() { Content = "Cancel", IsCancel = true };
-        Button confirm = new() { Content = confirmText, IsDefault = true };
+        Button cancel = new() { Content = Labels.Cancel, IsCancel = true, IsDefault = true };
+        Button confirm = new() { Content = confirmText, Classes = { "danger" } };
+        cancel.Click += (_, _) => Close();
         confirm.Click += (_, _) =>
         {
             _confirmed = true;

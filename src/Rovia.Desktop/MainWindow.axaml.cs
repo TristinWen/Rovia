@@ -1,534 +1,312 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
+using System.Text.Json;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Rovia.Config.Parsing;
-using Rovia.Config.Storage;
-using Rovia.Config.Subscriptions;
-using Rovia.Core.Models;
-using Rovia.Platform.Windows.Security;
 using Rovia.Runtime.Diagnostics;
 using Rovia.Runtime.Runtime;
-using System.Text.Json;
+using static Rovia.Desktop.Labels;
 
 namespace Rovia.Desktop;
 
-/// <summary>Provides a thin desktop shell over Rovia configuration and runtime control.</summary>
+/// <summary>Renders the selected route separately from the detached host's confirmed live session.</summary>
 public partial class MainWindow : Window
 {
-    private static readonly IBrush ConnectedBrush    = new SolidColorBrush(Color.Parse("#22C55E"));
-    private static readonly IBrush DisconnectedBrush = new SolidColorBrush(Color.Parse("#EF4444"));
-
-    private readonly string _dataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rovia");
-    private readonly ObservableCollection<NodeItem> _nodes = [];
-    private readonly ObservableCollection<LogEntry> _log = [];
-    private readonly JsonNodeRepository _repository;
-    private bool _speedTestRunning;
+    private readonly RouteLibrary _library;
+    private readonly DesktopRuntime _runtime;
+    private readonly string _directory;
+    private readonly CancellationTokenSource _closed = new();
+    private readonly ObservableCollection<LogEntry> _events = [];
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private RouteItem[] _routes = [];
+    private RuntimeState? _state;
+    private bool _unknown, _transition, _measuring, _editing, _probing, _command, _polling;
+    private long _cursor, _generation;
     private string _logLevel = "info";
-    private Process? _runtimeProcess;
-    private readonly DispatcherTimer _liveLogTimer;
-    private long _lastLiveLogSequence;
+    private DateTime _nodesUpdated;
+    private bool Running => _state is { IsRunning: true };
+    private RouteItem? Selected => NodeList.SelectedItem as RouteItem;
+    private bool Tun => ModeComboBox.SelectedIndex == 1;
 
-    public MainWindow()
+    public MainWindow() : this(DesktopRuntime.DataDirectory) { }
+
+    internal MainWindow(string directory, string? pipe = null)
     {
+        _directory = directory;
+        _library = new(directory);
+        _runtime = new(directory, pipe);
         InitializeComponent();
-        _repository          = new(Path.Combine(_dataDirectory, "nodes.json"), new WindowsCredentialProtector());
-        NodeList.ItemsSource = _nodes;
-        LogList.ItemsSource   = _log;
-        ReloadNodes();
-        AppendLog("INFO", "Application started.");
-        Opened += async (_, _) => await RefreshStatusAsync();
-        LoadSettings();
-        ApplyLogLevelSelection();
-        LogLevelComboBox.SelectionChanged += LogLevelChanged;
-        _liveLogTimer = new(TimeSpan.FromSeconds(1), DispatcherPriority.Background, async (_, _) => await RefreshLiveLogsAsync());
-        Opened        += (_, _) => _liveLogTimer.Start();
-        Closed        += (_, _) => _liveLogTimer.Stop();
-    }
-
-    private async void ImportLinkClicked(object? sender, RoutedEventArgs eventArgs)
-    {
-        string? link = await InputDialog.ShowAsync(this, "Import link", "Paste a VLESS share link");
-        if (string.IsNullOrWhiteSpace(link))
-            return;
-        try
+        LogList.ItemsSource = _events;
+        ModeComboBox.SelectionChanged += (_, _) =>
         {
-            ProxyNode node = new VlessLinkParser().Parse(link);
-            _repository.Add(node);
-            ReloadNodes();
-            SetMessage($"Imported {DisplayName(node)}.");
-            AppendLog("INFO", $"Imported node {DisplayName(node)} ({node.Host}:{node.Port}).");
-        }
-        catch (Exception exception) when (exception is ProxyLinkParseException or IOException)
-        {
-            SetMessage(exception.Message);
-            AppendLog("ERROR", $"Import failed: {exception.Message}");
-        }
-    }
-
-    private async void ImportSubscriptionMenuItemClicked(object? sender, RoutedEventArgs eventArgs)
-    {
-        string? url = await InputDialog.ShowAsync(this, "Import subscription", "Subscription URL");
-        if (string.IsNullOrWhiteSpace(url))
-            return;
-        await ImportSubscriptionAsync(url);
-    }
-
-    private async Task ImportSubscriptionAsync(string url)
-    {
-        try
-        {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? source) || source.Scheme is not ("http" or "https"))
-                throw new InvalidOperationException("Enter a valid HTTP or HTTPS subscription URL.");
-            AppendLog("INFO", $"Fetching subscription {source}...");
-            SubscriptionImporter importer = new([new VlessLinkParser(), new TrojanLinkParser(), new VmessLinkParser(), new ShadowsocksLinkParser()]);
-            SubscriptionImportResult result = await importer.ImportAsync(source);
-            foreach (ProxyNode node in result.Nodes)
-                _repository.Add(node);
-            ReloadNodes();
-            SetMessage($"Imported {result.Nodes.Count} nodes; skipped {result.DuplicateCount} duplicates and {result.Warnings.Count} invalid entries.");
-            AppendLog("INFO", $"Subscription import done: {result.Nodes.Count} added, {result.DuplicateCount} duplicates, {result.Warnings.Count} invalid.");
-        }
-        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or IOException)
-        {
-            SetMessage(exception.Message);
-            AppendLog("ERROR", $"Subscription import failed: {exception.Message}");
-        }
-    }
-
-    private void ClearLogClicked(object? sender, RoutedEventArgs eventArgs)
-    {
-        _log.Clear();
-        AppendLog("INFO", "Log cleared.");
-    }
-
-    private void ExitClicked(object? sender, RoutedEventArgs eventArgs) => Close();
-
-    private async void ConnectBestClicked(object? sender, RoutedEventArgs eventArgs) => await ConnectAsync("connect-auto");
-
-    private async void ConnectSelectedClicked(object? sender, RoutedEventArgs eventArgs)
-    {
-        if (NodeList.SelectedItem is not NodeItem selected)
-        {
-            SetMessage("Select a node to connect.");
-            return;
-        }
-        AppendLog("INFO", $"Connecting to selected node {selected.Name} ({selected.Host}:{selected.Port})...");
-        await ConnectAsync($"connect {selected.Id}");
-    }
-
-    private async Task ConnectAsync(string command)
-    {
-        try
-        {
-            RuntimeState? state = new RuntimeStateStore(Path.Combine(_dataDirectory, "runtime-state.json")).Read();
-            if (state is { IsRunning: true })
-                throw new InvalidOperationException("Rovia is already connected.");
-            string cliPath = FindCliPath();
-            await EnsureRuntimeCompatibilityAsync(cliPath);
-            _lastLiveLogSequence = 0;
-            AppendLog("INFO", $"Starting runtime: {cliPath} {command}");
-            ProcessStartInfo startInfo = new(cliPath, command)
-            {
-                UseShellExecute        = false,
-                CreateNoWindow         = true,
-                RedirectStandardError  = true,
-                RedirectStandardOutput = true
-            };
-            startInfo.Environment["ROVIA_DATA_DIR"] = _dataDirectory;
-            startInfo.Environment["ROVIA_MODE"]     = (ModeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "system-proxy";
-            startInfo.Environment["ROVIA_LOG_LEVEL"] = _logLevel;
-            Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start the Rovia runtime.");
-            _runtimeProcess = process;
-            _ = Task.Run(() => ReadRuntimeOutputStreamAsync(process.StandardOutput, "INFO"));
-            _ = Task.Run(() => ReadRuntimeOutputStreamAsync(process.StandardError, "ERROR"));
-            SetMessage("Preparing the proxy core and verifying proxy egress...");
-            await WaitForRuntimeAsync(process);
-            await RefreshStatusAsync();
-        }
-        catch (Exception exception)
-        {
-            SetMessage(exception.Message);
-            AppendLog("ERROR", $"Connect failed: {exception.Message}");
-        }
-    }
-
-    private async void DisconnectClicked(object? sender, RoutedEventArgs eventArgs)
-    {
-        try
-        {
-            AppendLog("INFO", "Sending disconnect request to runtime...");
-            await new RuntimeControlClient($"rovia-{Environment.UserName}").SendAsync("disconnect");
-            SetMessage("Disconnect requested.");
-            await Task.Delay(500);
-            await RefreshStatusAsync();
-        }
-        catch (Exception exception)
-        {
-            SetMessage(exception.Message);
-            AppendLog("ERROR", $"Disconnect failed: {exception.Message}");
-        }
-    }
-
-    private async void DeleteClicked(object? sender, RoutedEventArgs eventArgs) => await DeleteSelectedAsync();
-
-    private async void NodeListKeyDown(object? sender, KeyEventArgs eventArgs)
-    {
-        if (eventArgs.Key != Key.Delete)
-            return;
-        eventArgs.Handled = true;
-        await DeleteSelectedAsync();
-    }
-
-    private void NodeSelectionChanged(object? sender, SelectionChangedEventArgs eventArgs)
-    {
-        if (NodeList.SelectedItem is NodeItem selected)
-        {
-            SelectedNodeNameText.Text     = selected.Name;
-            SelectedNodeEndpointText.Text = $"{selected.Protocol} · {selected.Endpoint}";
-            return;
-        }
-        SelectedNodeNameText.Text     = "No connection selected";
-        SelectedNodeEndpointText.Text = "Choose one from the library";
-    }
-
-    private async Task DeleteSelectedAsync()
-    {
-        if (NodeList.SelectedItem is not NodeItem selected)
-        {
-            SetMessage("Select a connection to delete.");
-            return;
-        }
-        RuntimeState? state = new RuntimeStateStore(Path.Combine(_dataDirectory, "runtime-state.json")).Read();
-        if (state is { IsRunning: true } && state.NodeId == selected.Id)
-        {
-            SetMessage("Disconnect the selected connection before deleting it.");
-            return;
-        }
-        bool confirmed = await ConfirmationDialog.ShowAsync(this, "Delete connection",
-            $"Delete '{selected.Name}' from Rovia? This cannot be undone.", "Delete");
-        if (!confirmed)
-            return;
-        _repository.Remove(selected.Id);
-        ReloadNodes();
-        SetMessage($"Deleted {selected.Name}.");
-        AppendLog("INFO", $"Deleted node {selected.Name}.");
-    }
-
-    private async void RefreshClicked(object? sender, RoutedEventArgs eventArgs) => await RefreshStatusAsync();
-
-    private async void SpeedTestClicked(object? sender, RoutedEventArgs eventArgs)
-    {
-        if (_speedTestRunning)
-        {
-            SetMessage("A speed test is already running.");
-            return;
-        }
-        try
-        {
-            _speedTestRunning = true;
-            SetMessage("Quick test: warming connection and sampling up to 512 KB for 3 seconds...");
-            AppendLog("INFO", "Starting speed test...");
-            RuntimeState state = await new RuntimeControlClient($"rovia-{Environment.UserName}").SendAsync("speed-test", TimeSpan.FromSeconds(30));
-            ShowPerformance(state);
-            SetMessage(state.LastMessage);
-            AppendLog("INFO", $"Speed test finished: {state.LastMessage}");
-        }
-        catch (Exception exception)
-        {
-            SetMessage(exception.Message);
-            AppendLog("ERROR", $"Speed test failed: {exception.Message}");
-        }
-        finally
-        {
-            _speedTestRunning = false;
-        }
-    }
-
-    private async void ProbeClicked(object? sender, RoutedEventArgs eventArgs) => await RunCliCommandAsync("rank", "Probing all nodes...");
-
-    private async void DiagnoseClicked(object? sender, RoutedEventArgs eventArgs)
-    {
-        RuntimeState? state = new RuntimeStateStore(Path.Combine(_dataDirectory, "runtime-state.json")).Read();
-        if (state is { IsRunning: true })
-        {
-            await RunCliCommandAsync("diagnose", "Running DNS and egress diagnostics...");
-            return;
-        }
-        if (NodeList.SelectedItem is not NodeItem selected)
-        {
-            SetMessage("Select a node to diagnose before connecting.");
-            return;
-        }
-        await RunCliCommandAsync($"network-diagnose \"{selected.Host}\" {selected.Port}", "Testing DNS, TCP, TLS, and configured transport...");
-    }
-
-    private async void ExportDiagnosticsClicked(object? sender, RoutedEventArgs eventArgs)
-    {
-        string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        string output  = Path.Combine(desktop, $"rovia-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
-        await RunCliCommandAsync($"export-diagnostics \"{output}\"", "Creating a redacted support archive...");
-    }
-
-    private async Task RunCliCommandAsync(string command, string progress)
-    {
-        try
-        {
-            SetMessage(progress);
-            AppendLog("INFO", progress);
-            ProcessStartInfo startInfo = new(FindCliPath(), command) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            startInfo.Environment["ROVIA_DATA_DIR"] = _dataDirectory;
-            using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start the Rovia command.");
-            string output = await process.StandardOutput.ReadToEndAsync();
-            string error  = await process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
-            string result = string.IsNullOrWhiteSpace(error) ? output.Trim().Replace(Environment.NewLine, " · ") : error.Trim();
-            SetMessage(result);
-            AppendLog(string.IsNullOrWhiteSpace(error) ? "INFO" : "ERROR", result);
-        }
-        catch (Exception exception)
-        {
-            SetMessage(exception.Message);
-            AppendLog("ERROR", exception.Message);
-        }
-    }
-
-    private async Task RefreshStatusAsync()
-    {
-        RuntimeState? state = new RuntimeStateStore(Path.Combine(_dataDirectory, "runtime-state.json")).Read();
-        if (state is { IsRunning: true })
-        {
-            try { state = await new RuntimeControlClient($"rovia-{Environment.UserName}").SendAsync("status"); }
-            catch (IOException) { }
-        }
-        UpdateStatusIndicator(state);
-        SetMessage(state?.LastMessage ?? "Ready.");
-        ShowPerformance(state);
-    }
-
-    private static async Task EnsureRuntimeCompatibilityAsync(string cliPath)
-    {
-        ProcessStartInfo startInfo = new(cliPath, "runtime-info")
-        {
-            UseShellExecute        = false,
-            CreateNoWindow         = true,
-            RedirectStandardError  = true,
-            RedirectStandardOutput = true
+            if (!Running) SetMessage(Tun ? TunHint : ProxyHint);
+            RenderStatus();
         };
-        using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to inspect the Rovia runtime.");
-        string output = await process.StandardOutput.ReadToEndAsync();
-        string error  = await process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException($"The packaged runtime is incompatible or outdated. Re-publish Rovia. {error.Trim()}".Trim());
-        RuntimeProtocolInfo? info;
-        try { info = JsonSerializer.Deserialize<RuntimeProtocolInfo>(output); }
-        catch (JsonException) { info = null; }
-        if (info?.ProtocolVersion != RuntimeProtocol.Version)
-            throw new InvalidOperationException(
-                $"The packaged runtime protocol is {info?.ProtocolVersion.ToString() ?? "unknown"}, but Desktop requires {RuntimeProtocol.Version}. Re-publish Rovia.");
+        KeyDown += (_, args) =>
+        {
+            if (args.Key == Key.F && args.KeyModifiers == KeyModifiers.Control)
+            {
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                args.Handled = true;
+            }
+            if (args.Key == Key.Escape && SearchBox.IsFocused)
+                SearchBox.Clear();
+        };
+        Closed += (_, _) => { _timer.Stop(); _closed.Cancel(); };
+        Opened += async (_, _) =>
+        {
+            LoadSettings();
+            LogLevelComboBox.SelectionChanged += LogLevelChanged;
+            await RefreshAsync(reload: true);
+            if (!_closed.IsCancellationRequested)
+                _timer.Start();
+        };
+        _timer.Tick += async (_, _) =>
+        {
+            if (WindowState != WindowState.Minimized)
+                await RefreshAsync();
+        };
+        RenderStatus();
     }
 
-    private async Task RefreshLiveLogsAsync()
+    private async Task RefreshAsync(bool reload = false)
     {
-        RuntimeState? state = new RuntimeStateStore(Path.Combine(_dataDirectory, "runtime-state.json")).Read();
-        if (state is not { IsRunning: true })
+        if (_polling || _transition || _closed.IsCancellationRequested)
             return;
+        _polling = true;
+        long generation = _generation;
         try
         {
-            IReadOnlyList<RuntimeLiveLogEntry> entries = await new RuntimeControlClient($"rovia-{Environment.UserName}")
-                .ReadLiveLogsAsync(_lastLiveLogSequence);
-            AppendLiveLogs(entries);
-        }
-        catch (Exception exception) when (exception is IOException or OperationCanceledException or TimeoutException)
-        {
-        }
-    }
-
-    private void AppendLiveLogs(IReadOnlyList<RuntimeLiveLogEntry> entries)
-    {
-        foreach (RuntimeLiveLogEntry entry in entries)
-        {
-            AppendLog(entry.Level, entry.Message);
-            _lastLiveLogSequence = entry.Sequence;
-        }
-    }
-
-    private void UpdateStatusIndicator(RuntimeState? state)
-    {
-        if (state is { IsRunning: true })
-        {
-            StatusDot.Fill       = ConnectedBrush;
-            string backend       = string.IsNullOrWhiteSpace(state.BackendName) ? string.Empty : $" · {state.BackendName}";
-            StatusText.Text       = $"Connected · {state.NodeName}{backend} · {state.LocalEndpoint}";
-            StatusText.Foreground = ConnectedBrush;
-            AppendLog("INFO", $"Connected to {state.NodeName} via {state.LocalEndpoint}.");
-        }
-        else
-        {
-            StatusDot.Fill       = DisconnectedBrush;
-            StatusText.Text       = "Disconnected";
-            StatusText.Foreground = DisconnectedBrush;
-            if (state?.LastMessage is { } message)
-                AppendLog("WARN", $"Disconnected: {message}");
-        }
-    }
-
-    private void ShowPerformance(RuntimeState? state)
-    {
-        string latency = state?.ProxyLatencyMs is double latencyValue ? $"{latencyValue:0.0} ms" : "—";
-        string speed   = state?.DownloadMbps is double speedValue ? $"{speedValue:0.0} Mbps" : "—";
-        PerformanceText.Text = $"Proxy latency {latency} · Download {speed}";
-    }
-
-    private async Task WaitForRuntimeAsync(Process process)
-    {
-        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddMinutes(2);
-        string statePath        = Path.Combine(_dataDirectory, "runtime-state.json");
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            if (new RuntimeStateStore(statePath).Read() is { IsRunning: true })
-            {
-                AppendLog("INFO", "Runtime reported running.");
+            if (!_editing && (reload || NodeTimestamp() != _nodesUpdated))
+                await ReloadAsync();
+            RuntimeState? state = await _runtime.StatusAsync(_closed.Token);
+            if (generation != _generation)
                 return;
-            }
-            if (process.HasExited)
+            ApplyState(state);
+            if (!Running)
+                return;
+            try
             {
-                string error  = await process.StandardError.ReadToEndAsync();
-                string output = await process.StandardOutput.ReadToEndAsync();
-                AppendLog("ERROR", $"Runtime exited: {error.Trim()}");
-                throw new InvalidOperationException(string.IsNullOrWhiteSpace(error) ? output.Trim() : error.Trim());
+                IReadOnlyList<RuntimeLiveLogEntry> entries = await _runtime.LogsAsync(_cursor, _closed.Token);
+                if (generation != _generation || entries.Count == 0)
+                    return;
+                foreach (RuntimeLiveLogEntry entry in entries)
+                    AddEvent(entry.Level, entry.Message, entry.Timestamp.LocalDateTime);
+                _cursor = entries[^1].Sequence;
+                ScrollToLast();
             }
-            await Task.Delay(500);
-        }
-        AppendLog("ERROR", "Runtime did not become ready within two minutes.");
-        throw new TimeoutException("Rovia did not finish preparing the proxy core within two minutes.");
-    }
-
-    private async Task ReadRuntimeOutputStreamAsync(StreamReader reader, string level)
-    {
-        try
-        {
-            string? line;
-            while ((line = await reader.ReadLineAsync()) is not null)
+            catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or JsonException)
             {
-                if (!string.IsNullOrWhiteSpace(line))
-                    AppendLog(level, line.Trim());
+                // Log delivery is independent of connection state. Retry the same cursor on the next tick.
             }
         }
-        catch (ObjectDisposedException) { }
-        catch (IOException) { }
+        catch (Exception ex)
+        {
+            if (generation == _generation && !_closed.IsCancellationRequested)
+                UnknownState(ex);
+        }
+        finally { _polling = false; }
     }
 
-    private void LoadSettings()
+    private void ApplyState(RuntimeState? state)
     {
-        string path = Path.Combine(_dataDirectory, "settings.json");
-        if (!File.Exists(path))
+        if (!_unknown && state is null && _state is null) return;
+        if (!_unknown && _state is not null && state is not null &&
+            state == (_state with { UpdatedAt = state.UpdatedAt }))
+        {
+            if (Running) TimeText.Text = Duration(state.StartedAt);
             return;
+        }
+        bool changed = _unknown || (state?.IsRunning == true) != Running ||
+            state?.StartedAt != _state?.StartedAt || state?.NodeId != _state?.NodeId;
+        if (state?.StartedAt != _state?.StartedAt || state?.ProcessId != _state?.ProcessId)
+            _cursor = 0;
+        _state = state;
+        _unknown = false;
+        if (Running && state?.TrafficMode is "tun" or "system-proxy")
+            ModeComboBox.SelectedIndex = state.TrafficMode == "tun" ? 1 : 0;
+        if (changed)
+        {
+            string message = Running ? $"{Online} · {state!.NodeName}" : Offline;
+            Notify(message);
+            if (Running && state?.TrafficMode is "tun" or "system-proxy")
+                SetMessage(Tun ? TunHint : ProxyHint);
+            if (state?.LastMessage is { Length: > 0 } detail && detail != "Disconnected cleanly.")
+            {
+                AddEvent(Running ? "INFO" : "WARN", detail);
+                ScrollToLast();
+            }
+        }
+        RenderStatus();
+    }
+
+    private void UnknownState(Exception error)
+    {
+        if (!_unknown)
+            Notify($"{Unknown} · {Explain(error)}", true);
+        _unknown = true;
+        RenderStatus();
+    }
+
+    private void RenderStatus()
+    {
+        bool online = Running && !_unknown;
+        bool empty = _routes.Length == 0;
+        bool locked = online || _transition || _unknown;
+        RouteItem? selected = Selected;
+        bool choosing = !empty && selected is null && !string.IsNullOrWhiteSpace(SearchBox.Text);
+        string modeHint = Tun ? TunHint : ProxyHint;
+        ToolTip.SetTip(ModeComboBox, modeHint);
+        StatusText.Text = _transition ? (Running ? Stopping : Connecting) :
+            _unknown ? Unknown : online ? Online : Offline;
+        StatusDot.Fill = Brush.Parse(_transition || _unknown ? "#FFC571" : online ? "#56E6B2" : "#A3BBD6");
+        RouteText.Text = _unknown ? Pick("Cannot confirm the runtime session.", "无法确认当前后台会话。") : online ? $"{_state!.NodeName}   ·   {_state.BackendName}" :
+            empty ? EmptyHint : choosing ? Pick("Select a route or clear the search.", "请选择节点或清空搜索。") :
+            selected is null ? $"{Auto}   ·   {Stability}" : $"{selected.Name}   ·   {selected.Protocol}";
+        ToolTip.SetTip(RouteText, RouteText.Text);
+        PowerText.Text = _transition ? StatusText.Text : _unknown ? Check : online ? Disconnect : empty ? Import : Connect;
+        PowerButton.IsEnabled = !_transition && (online || _unknown || !_editing && !choosing);
+        ModeComboBox.IsEnabled = !locked;
+        AutoButton.IsEnabled = !_transition;
+        NodeList.IsEnabled = !_transition;
+        SearchBox.IsEnabled = !_transition;
+        AutoButton.Classes.Set("active", selected is null && !choosing);
+        AutoCheck.IsVisible = selected is null && !choosing;
+        DeleteButton.IsVisible = selected is not null;
+        DeleteButton.IsEnabled = !_editing && !_transition && !_unknown && (!online || selected?.IsActive(_state?.NodeId) != true);
+        ImportActions.IsEnabled = !_editing;
+        ProbeButton.IsEnabled = !_probing && !empty && !_editing;
+        SpeedButton.IsEnabled = online && !_measuring && !_transition;
+        DiagnoseButton.IsEnabled = !_command && !_transition && !_unknown && (online || selected is not null);
+        ExportButton.IsEnabled = !_command;
+        TimeText.Text = online ? Duration(_state!.StartedAt) : "—";
+        LatencyText.Text = online && _state?.ProxyLatencyMs is double ms ? $"{ms:0.#} ms" : "—";
+        SpeedText.Text = online && _state?.DownloadMbps is double mbps ? $"{mbps:0.#} Mbps" : "—";
+        EndpointText.Text = online && Uri.TryCreate(_state?.LocalEndpoint, UriKind.Absolute, out Uri? endpoint)
+            ? $"{LocalProxy}  {endpoint.Authority}" : string.Empty;
+        if (string.IsNullOrEmpty(MessageText.Text) || MessageText.Text == ProxyHint || MessageText.Text == TunHint)
+            SetMessage(modeHint);
+    }
+
+    private static string Duration(DateTimeOffset started)
+    {
+        TimeSpan elapsed = DateTimeOffset.UtcNow - started;
+        return elapsed < TimeSpan.Zero || started == default ? "—" :
+            $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
+    }
+
+    private async void PowerClicked(object? sender, RoutedEventArgs args)
+    {
+        if (_unknown) await RefreshAsync();
+        else if (!Running && _routes.Length == 0) await ImportAsync(false);
+        else await ChangeConnectionAsync();
+    }
+
+    private async void ConnectSelectedClicked(object? sender, RoutedEventArgs args)
+    {
+        if (Running) Notify(ActiveHint);
+        else if (Selected is not null) await ChangeConnectionAsync();
+    }
+
+    private async Task ChangeConnectionAsync()
+    {
+        if (_unknown || _transition || (!Running && (!PowerButton.IsEnabled || _editing)))
+            return;
+        bool stopping = Running;
+        _transition = true;
+        _generation++;
+        RenderStatus();
+        Notify(stopping ? Stopping : Connecting);
+        Exception? failure = null;
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
-            if (doc.RootElement.TryGetProperty("LogLevel", out JsonElement level))
-                _logLevel = level.GetString() ?? "info";
+            if (stopping)
+                await _runtime.DisconnectAsync(_closed.Token);
+            else
+                await _runtime.ConnectAsync(Selected?.Id, Tun ? "tun" : "system-proxy", _logLevel, _closed.Token);
         }
-        catch
-        {
-        }
-    }
-
-    private void ApplyLogLevelSelection()
-    {
-        LogLevelComboBox.SelectedIndex = _logLevel switch
-        {
-            "trace" => 0,
-            "debug" => 1,
-            "info"  => 2,
-            "warn"  => 3,
-            "error" => 4,
-            _       => 2
-        };
-    }
-
-    private async void LogLevelChanged(object? sender, SelectionChangedEventArgs eventArgs)
-    {
-        if (LogLevelComboBox.SelectedItem is not ComboBoxItem item || item.Tag is not string level || level == _logLevel)
-            return;
-        _logLevel = level;
-        AppendLog("INFO", $"Log level set to {level} (applies on next connect).");
-        await SaveSettingsAsync();
-    }
-
-    private async Task SaveSettingsAsync()
-    {
+        catch (Exception ex) { failure = ex; }
         try
         {
-            string path = Path.Combine(_dataDirectory, "settings.json");
-            Directory.CreateDirectory(_dataDirectory);
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { LogLevel = _logLevel }));
+            ApplyState(await _runtime.StatusAsync(_closed.Token));
+            if (failure is not null) Notify(Explain(failure), true);
+            else if (Running == stopping) Notify(Pick("The requested state was not reached.", "未达到预期连接状态，请检查日志。"), true);
         }
-        catch (Exception exception)
-        {
-            AppendLog("WARN", $"Failed to save settings: {exception.Message}");
-        }
+        catch (Exception ex) { UnknownState(ex); }
+        finally { _transition = false; RenderStatus(); }
     }
 
-    private void ReloadNodes()
+    private async void SpeedTestClicked(object? sender, RoutedEventArgs args)
     {
-        string? selectedId = (NodeList.SelectedItem as NodeItem)?.Id;
-        _nodes.Clear();
-        foreach (ProxyNode node in _repository.GetAll())
+        if (_measuring || !Running || _transition) return;
+        long generation = _generation;
+        _measuring = true;
+        RenderStatus();
+        Notify(Pick("Measuring latency and download speed…", "正在测试代理延迟和下载速度…"));
+        try
         {
-            string protocol = node.Protocol.ToString();
-            _nodes.Add(new(node.Id, DisplayName(node), $"{node.Host}:{node.Port}", protocol,
-                protocol[..1].ToUpperInvariant(), node.Host, node.Port));
+            RuntimeState measured = await _runtime.MeasureAsync(_closed.Token);
+            if (generation != _generation || measured.StartedAt != _state?.StartedAt || measured.NodeId != _state?.NodeId)
+                return;
+            bool complete = measured.DownloadMbps.HasValue;
+            if (measured.PerformanceAt is not null) ApplyState(measured);
+            Notify(complete ? Measured : measured.LastMessage ?? Unknown, !complete);
         }
-        NodeCountText.Text = $"{_nodes.Count} saved route{(_nodes.Count == 1 ? string.Empty : "s")}";
-        NodeList.SelectedItem = _nodes.FirstOrDefault(item => item.Id == selectedId);
-        AppendLog("INFO", $"Loaded {_nodes.Count} node(s).");
+        catch (Exception ex)
+        {
+            if (generation == _generation && Running)
+                Notify(Explain(ex), true);
+        }
+        finally { _measuring = false; RenderStatus(); }
     }
 
-    private void SetMessage(string? message) => MessageText.Text = message ?? string.Empty;
+    private async void RefreshClicked(object? sender, RoutedEventArgs args) => await RefreshAsync(reload: true);
 
-    private void AppendLog(string level, string message)
+    private static string Explain(Exception error) => error switch
     {
-        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
-        {
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => AppendLog(level, message));
-            return;
-        }
-        string time = DateTime.Now.ToString("HH:mm:ss");
-        _log.Add(new LogEntry(time, level, message));
-        while (_log.Count > 2000)
-            _log.RemoveAt(0);
-        if (_log.Count > 0)
-            LogList.ScrollIntoView(_log[^1]);
-    }
+        OperationCanceledException or TimeoutException => Pick("Timed out. Check the runtime and retry.", "响应超时，请检查后台状态后重试。"),
+        UnauthorizedAccessException => Pick("Access denied. Check permissions.", "访问被拒绝，请检查权限。"),
+        JsonException => Pick("Unable to read local data.", "无法读取本地数据。"),
+        _ => error.Message
+    };
 
-    private static string FindCliPath()
+    private void SetMessage(string text, bool error = false)
     {
-        string published = Path.Combine(AppContext.BaseDirectory, "runtime", "rovia.exe");
-        if (File.Exists(published))
-            return published;
-        string sibling = Path.Combine(AppContext.BaseDirectory, "rovia.exe");
-        if (File.Exists(sibling))
-            return sibling;
-        DirectoryInfo? directory = new(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            string candidate = Path.Combine(directory.FullName, "src", "Rovia.Cli", "bin", "Release", "net8.0", "rovia.exe");
-            if (File.Exists(candidate))
-                return candidate;
-            directory = directory.Parent;
-        }
-        throw new FileNotFoundException("Build Rovia.Cli in Release mode or place rovia.exe beside Rovia.Desktop.");
+        MessageText.Text = text;
+        MessageText.Foreground = Brush.Parse(error ? "#FFAF9B" : "#A8BCD3");
+        ToolTip.SetTip(MessageText, text);
     }
 
-    private static string DisplayName(ProxyNode node) => string.IsNullOrWhiteSpace(node.Name) ? node.Host : node.Name;
+    private void Notify(string text, bool error = false)
+    {
+        SetMessage(text, error);
+        AddEvent(error ? "ERROR" : "INFO", text);
+        ScrollToLast();
+    }
 
-    private sealed record NodeItem(string Id, string Name, string Endpoint, string Protocol, string ProtocolInitial, string Host, int Port);
+    private void AddEvent(string level, string message, DateTime? time = null)
+    {
+        string tag = level.ToUpperInvariant();
+        string color = tag switch { "ERROR" => "#FFAC97", "WARN" or "WARNING" => "#FFCD77", _ => "#68D3F5" };
+        _events.Add(new((time ?? DateTime.Now).ToString("HH:mm:ss"), tag, message, color));
+        while (_events.Count > 1000) _events.RemoveAt(0);
+        EmptyLog.IsVisible = false;
+    }
 
-    private sealed record LogEntry(string Time, string Level, string Message);
+    private void ScrollToLast()
+    {
+        if (_events.Count > 0) LogList.ScrollIntoView(_events[^1]);
+    }
+
+    private void ClearLogClicked(object? sender, RoutedEventArgs args)
+    {
+        _events.Clear();
+        EmptyLog.IsVisible = true;
+    }
+
+    /// <summary>A single transient line shown in the activity panel.</summary>
+    public sealed record LogEntry(string Time, string Level, string Message, string Color);
 }

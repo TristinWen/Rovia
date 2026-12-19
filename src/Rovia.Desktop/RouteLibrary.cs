@@ -11,6 +11,7 @@ namespace Rovia.Desktop;
 internal sealed record RouteItem(string Id, string Name, string Host, int Port, string Protocol, string? Probe = null)
 {
     public string Endpoint => $"{Host}:{Port}";
+    public bool Offline => Probe == "unreachable";
     public bool Reachable => Probe is not null and not "unreachable";
 
     public static RouteItem From(ProxyNode node) => new(node.Id,

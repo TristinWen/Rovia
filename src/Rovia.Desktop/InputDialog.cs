@@ -1,79 +1,61 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace Rovia.Desktop;
 
-/// <summary>Lightweight modal dialog for capturing a single text value.</summary>
-public sealed class InputDialog : Window
+/// <summary>Collects a share link or provider URL without showing the pasted credential on screen.</summary>
+internal sealed class InputDialog : Window
 {
-    private readonly TextBox _textBox;
-    private string? _result;
-
-    /// <summary>Initializes a new instance of the InputDialog class.</summary>
-    public InputDialog(string title, string placeholder)
+    private InputDialog(bool subscription)
     {
-        Title                  = title;
-        Width                  = 520;
-        Height                 = 200;
-        CanResize              = false;
+        Title = subscription ? Labels.AddFeed : Labels.Import;
+        Width = 496;
+        SizeToContent = SizeToContent.Height;
+        CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        Grid grid = new() { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-
-        TextBlock label = new()
+        TextBox input = new()
         {
-            Text        = title,
-            FontWeight  = FontWeight.SemiBold,
-            Margin      = new Thickness(0, 0, 0, 8)
+            Watermark = subscription ? Labels.FeedHint : Labels.Paste,
+            PasswordChar = '●', RevealPassword = false
         };
-        Grid.SetRow(label, 0);
-
-        _textBox = new()
+        CheckBox remember = new() { Content = Labels.Schedule, IsVisible = subscription };
+        TextBlock hint = new()
         {
-            Watermark = placeholder,
-            VerticalAlignment = VerticalAlignment.Stretch
+            Text = subscription ? Labels.Pick("Only saved subscriptions refresh automatically. Use HTTPS when available.",
+                "仅保存后才会自动刷新，建议使用 HTTPS。") : "VLESS  ·  VMess  ·  Trojan  ·  Shadowsocks",
+            TextWrapping = TextWrapping.Wrap, Classes = { "subtle" }
         };
-        _textBox.KeyDown += (_, keyEventArgs) =>
+        Button cancel = new() { Content = Labels.Cancel, IsCancel = true };
+        Button ok = new() { Content = Labels.Confirm, IsDefault = true, Classes = { "primary" }, IsEnabled = false };
+        input.TextChanged += (_, _) => ok.IsEnabled = !string.IsNullOrWhiteSpace(input.Text);
+        ok.Click += (_, _) => Close(new Entry(input.Text!.Trim(), remember.IsChecked == true));
+        cancel.Click += (_, _) => Close();
+        Content = new StackPanel
         {
-            if (keyEventArgs.Key == Key.Enter)
-                Confirm();
+            Margin = new Thickness(24), Spacing = 14,
+            Children =
+            {
+                new TextBlock { Text = Title, Classes = { "title" } }, hint, input, remember,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 10, Children = { cancel, ok }
+                }
+            }
         };
-        Grid.SetRow(_textBox, 1);
-
-        StackPanel buttons = new()
-        {
-            Orientation           = Orientation.Horizontal,
-            HorizontalAlignment   = HorizontalAlignment.Right,
-            Spacing               = 8,
-            Margin                = new Thickness(0, 12, 0, 0)
-        };
-        Button ok = new() { Content = "OK", IsDefault = true };
-        ok.Click += (_, _) => Confirm();
-        Button cancel = new() { Content = "Cancel", IsCancel = true };
-        buttons.Children.Add(ok);
-        buttons.Children.Add(cancel);
-        Grid.SetRow(buttons, 2);
-
-        grid.Children.Add(label);
-        grid.Children.Add(_textBox);
-        grid.Children.Add(buttons);
-        Content = grid;
+        Opened += (_, _) => input.Focus();
     }
 
-    private void Confirm()
+    /// <summary>Short-lived dialog result. Avoid displaying the input in generated record text.</summary>
+    internal sealed class Entry(string value, bool schedule)
     {
-        _result = _textBox.Text;
-        Close();
+        public string Value { get; } = value;
+        public bool Schedule { get; } = schedule;
     }
 
-    /// <summary>Opens a modal dialog and returns the entered text, or null if cancelled.</summary>
-    public static async Task<string?> ShowAsync(Window parent, string title, string placeholder)
-    {
-        InputDialog dialog = new(title, placeholder);
-        await dialog.ShowDialog(parent);
-        return dialog._result;
-    }
+    public static Task<Entry?> ShowAsync(Window parent, bool subscription) =>
+        new InputDialog(subscription).ShowDialog<Entry?>(parent);
 }

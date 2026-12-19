@@ -1,153 +1,192 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="820" x:Class="Rovia.Desktop.MainWindow"
-        Width="1280" Height="820" MinWidth="980" MinHeight="650" Icon="avares://Rovia.Desktop/Assets/rovia.ico"
-        Title="Rovia · Adaptive routing">
-  <Grid RowDefinitions="Auto,*,Auto">
-    <Border Grid.Row="0" Background="#0C1220" BorderBrush="#243047" BorderThickness="0,0,0,1" Padding="24,14">
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <StackPanel Orientation="Horizontal" Spacing="12">
-          <Image Source="avares://Rovia.Desktop/Assets/rovia.png" Width="38" Height="38" />
-          <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="ROVIA" FontSize="20" FontWeight="Bold" LetterSpacing="2" />
-            <TextBlock Text="Adaptive route control" Classes="muted" FontSize="11" />
+        xmlns:local="using:Rovia.Desktop" x:Class="Rovia.Desktop.MainWindow"
+        Width="1120" Height="752" MinWidth="900" MinHeight="610" Title="Rovia"
+        WindowStartupLocation="CenterScreen" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
+  <Grid ColumnDefinitions="304,*">
+    <Border Background="#101826" BorderBrush="#253244" BorderThickness="0,0,1,0" Padding="16,0">
+      <Grid RowDefinitions="78,Auto,Auto,Auto,*,Auto,Auto">
+        <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+          <Image Source="avares://Rovia.Desktop/Assets/rovia.png" Width="46" Height="46" />
+          <TextBlock Grid.Column="1" Text="Rovia" Margin="6,0" FontSize="25" FontWeight="Bold" VerticalAlignment="Center" />
+          <Button Grid.Column="2" Classes="flat" Click="RefreshClicked" ToolTip.Tip="{x:Static local:Labels.Refresh}" AutomationProperties.Name="{x:Static local:Labels.Refresh}">
+            <Path Stroke="#ADC2DD" StrokeThickness="1.6" Data="M17,7 A8,8 0 1 0 17,13 M17,1 L17,7 L11,7" Width="20" Height="20"/>
+          </Button>
+        </Grid>
+        <Button Grid.Row="1" x:Name="AutoButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                Click="AutoClicked" Padding="14,11" CornerRadius="12">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+            <Path Data="M11,0 L1,12 L8,12 L6,21 L19,8 L11,8 Z" Fill="#67DDFF" Width="20" Height="22" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" Spacing="3">
+              <TextBlock Text="{x:Static local:Labels.Auto}" FontWeight="SemiBold" />
+              <TextBlock Text="{x:Static local:Labels.Stability}" Classes="subtle" FontSize="12" />
+            </StackPanel>
+            <Path Grid.Column="2" x:Name="AutoCheck" Stroke="#78E7FF" StrokeThickness="2" Data="M1,8 L6,13 L16,2" Width="17" Height="16" VerticalAlignment="Center"/>
+          </Grid>
+        </Button>
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" Margin="4,18,0,10">
+          <TextBlock Text="{x:Static local:Labels.Routes}" Classes="title" />
+          <TextBlock x:Name="NodeCountText" Grid.Column="1" Classes="subtle" VerticalAlignment="Center" Margin="9,1" />
+          <Button Grid.Column="2" x:Name="ProbeButton" Classes="flat" Content="{x:Static local:Labels.Probe}" ToolTip.Tip="{x:Static local:Labels.ProbeHint}" Click="ProbeClicked" FontSize="13" />
+        </Grid>
+        <TextBox Grid.Row="3" x:Name="SearchBox" Watermark="{x:Static local:Labels.Search}" FontSize="13" TextChanged="SearchChanged" Margin="0,0,0,10" />
+        <Grid Grid.Row="4">
+          <ListBox x:Name="NodeList" KeyDown="NodeListKeyDown" SelectionChanged="NodeSelectionChanged"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="{x:Static local:Labels.Connect}" Click="ConnectSelectedClicked" />
+                <MenuItem Header="{x:Static local:Labels.Diagnose}" Click="DiagnoseClicked" />
+                <Separator />
+                <MenuItem Header="{x:Static local:Labels.DeleteTitle}" Click="DeleteClicked" />
+              </ContextMenu>
+            </ListBox.ContextMenu>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="local:RouteItem">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" Margin="0,3">
+                  <StackPanel Spacing="5">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Endpoint}" Classes="subtle" FontSize="12" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Protocol}" Foreground="#A9C5EF" FontSize="11" HorizontalAlignment="Right" />
+                    <TextBlock Text="{Binding Probe}" Foreground="#71E3CE" FontSize="12" HorizontalAlignment="Right" IsVisible="{Binding Reachable}" />
+                    <TextBlock Text="{x:Static local:Labels.NoResponse}" Foreground="#FFB5A1" FontSize="12" HorizontalAlignment="Right" IsVisible="{Binding Offline}" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <StackPanel x:Name="EmptyLibrary" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+            <Path Data="M1,5 Q1,1 5,1 L29,1 Q33,1 33,5 L33,10 Q33,14 29,14 L5,14 Q1,14 1,10 Z M1,23 Q1,19 5,19 L29,19 Q33,19 33,23 L33,28 Q33,32 29,32 L5,32 Q1,32 1,28 Z M6,8 L11,8 M6,26 L11,26"
+                  Stroke="#6688AE" StrokeThickness="1.7" Width="35" Height="34" HorizontalAlignment="Center"/>
+            <TextBlock x:Name="EmptyText" Text="{x:Static local:Labels.NoRoute}" HorizontalAlignment="Center" Classes="subtle"/>
+            <Button x:Name="ResetButton" Content="{x:Static local:Labels.Reset}" Classes="flat" Click="ClearSearchClicked" HorizontalAlignment="Center"/>
           </StackPanel>
-        </StackPanel>
-        <Border Grid.Column="1" Background="#111827" CornerRadius="8" Padding="14,9" Margin="28,0">
-          <TextBlock x:Name="MessageText" Text="Ready." TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-        </Border>
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-          <Button Content="Import link" Click="ImportLinkClicked" />
-          <Button Content="Add subscription" Click="ImportSubscriptionMenuItemClicked" />
-        </StackPanel>
+        </Grid>
+        <Button Grid.Row="5" x:Name="DeleteButton" IsVisible="False" Classes="flat danger" Content="{x:Static local:Labels.DeleteTitle}" HorizontalAlignment="Stretch" Click="DeleteClicked" />
+        <Grid Grid.Row="6" x:Name="ImportActions" ColumnDefinitions="*,*" ColumnSpacing="8" Margin="0,14,0,20">
+          <Button Click="ImportLinkClicked" HorizontalAlignment="Stretch" Padding="6,11">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Path Stroke="#79DAFF" StrokeThickness="1.8" Data="M0,7 L14,7 M7,0 L7,14" Width="14" Height="14" VerticalAlignment="Center"/>
+              <TextBlock Text="{x:Static local:Labels.Import}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="1" Click="SubscriptionClicked" HorizontalAlignment="Stretch" Padding="6,11">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Path Stroke="#79DAFF" StrokeThickness="1.8" Data="M0,1 A13,13 0 0 1 13,14 M0,7 A7,7 0 0 1 7,14 M1,12 L2,13" Width="15" Height="15" VerticalAlignment="Center" />
+              <TextBlock Text="{x:Static local:Labels.Subscription}" />
+            </StackPanel>
+          </Button>
+        </Grid>
       </Grid>
     </Border>
 
-    <Grid Grid.Row="1" ColumnDefinitions="330,*,310" Margin="20" ColumnSpacing="16">
-      <Border Grid.Column="0" Classes="card">
-        <Grid RowDefinitions="Auto,*,Auto">
-          <Grid ColumnDefinitions="*,Auto" Margin="18,16,18,10">
-            <StackPanel>
-              <TextBlock Text="CONNECTIONS" Classes="eyebrow" />
-              <TextBlock x:Name="NodeCountText" Text="Saved routes" FontSize="18" FontWeight="SemiBold" Margin="0,3,0,0" />
-            </StackPanel>
-            <Button Grid.Column="1" Content="↻" Click="RefreshClicked" ToolTip.Tip="Refresh status" />
-          </Grid>
-          <ListBox Grid.Row="1" x:Name="NodeList" KeyDown="NodeListKeyDown" SelectionChanged="NodeSelectionChanged"
-                   Background="Transparent" BorderThickness="0" Margin="8,0">
-            <ListBox.ContextMenu><ContextMenu>
-              <MenuItem Header="Connect selected" Click="ConnectSelectedClicked" />
-              <MenuItem Header="Diagnose" Click="DiagnoseClicked" />
-              <Separator /><MenuItem Header="Delete connection..." Click="DeleteClicked" />
-            </ContextMenu></ListBox.ContextMenu>
-            <ListBox.ItemTemplate><DataTemplate>
-              <Grid ColumnDefinitions="Auto,*,Auto" Margin="8,9" ColumnSpacing="10">
-                <Border Width="34" Height="34" CornerRadius="9" Background="#172554">
-                  <TextBlock Text="{Binding ProtocolInitial}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#93C5FD" FontWeight="Bold" />
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Text="{Binding Endpoint}" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-                <Border Grid.Column="2" Background="#192235" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding Protocol}" Classes="muted" FontSize="10" />
-                </Border>
-              </Grid>
-            </DataTemplate></ListBox.ItemTemplate>
-          </ListBox>
-          <StackPanel Grid.Row="2" Margin="16" Spacing="8">
-            <Button Content="Connect selected" Classes="primary" Click="ConnectSelectedClicked" HorizontalAlignment="Stretch" />
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-              <Button Content="Diagnose" Click="DiagnoseClicked" HorizontalAlignment="Stretch" />
-              <Button Grid.Column="1" Content="Delete" Classes="danger" Click="DeleteClicked" HorizontalAlignment="Stretch" />
+    <Grid Grid.Column="1" Margin="24,0" RowDefinitions="78,Auto,Auto,*,Auto">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" VerticalAlignment="Center">
+        <TextBlock Classes="title" Text="{x:Static local:Labels.Overview}" FontSize="23" />
+        <TextBlock Grid.Column="1" Text="{x:Static local:Labels.Modes}" Classes="subtle" VerticalAlignment="Center"/>
+        <ComboBox Grid.Column="2" x:Name="ModeComboBox" SelectedIndex="0" MinWidth="146" AutomationProperties.Name="{x:Static local:Labels.Modes}">
+          <ComboBoxItem Content="{x:Static local:Labels.Proxy}" Tag="system-proxy"/><ComboBoxItem Content="{x:Static local:Labels.Tun}" Tag="tun"/>
+        </ComboBox>
+      </Grid>
+      <Border Grid.Row="1" Classes="panel" ClipToBounds="True" BorderBrush="#264965">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,75%">
+            <GradientStop Color="#13263E" Offset="0" /><GradientStop Color="#112136" Offset=".49"/>
+            <GradientStop Color="#153C60" Offset=".8"/><GradientStop Color="#222D58" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.Background>
+        <Grid RowDefinitions="Auto,Auto">
+          <Grid Height="204" ClipToBounds="True">
+            <Grid ColumnDefinitions="43*,57*" IsHitTestVisible="False">
+              <Viewbox Grid.Column="1" MaxWidth="394" Height="267" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,-18,0">
+                <local:RouteGlobe Width="398" Height="270"/>
+              </Viewbox>
             </Grid>
-          </StackPanel>
+            <Border IsHitTestVisible="False">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                  <GradientStop Color="#13263E" Offset="0"/><GradientStop Color="#FB13263E" Offset=".42"/>
+                  <GradientStop Color="#0013263E" Offset=".74"/>
+                </LinearGradientBrush>
+              </Border.Background>
+            </Border>
+            <Grid ColumnDefinitions="3*,2*" Margin="26,0">
+              <StackPanel VerticalAlignment="Center" Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="#93B1D4" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StatusText" TextTrimming="CharacterEllipsis" Text="{x:Static local:Labels.Offline}" FontSize="29" FontWeight="SemiBold"/>
+                </StackPanel>
+                <TextBlock x:Name="RouteText" TextTrimming="CharacterEllipsis" Foreground="#BED4EE" FontSize="15" />
+                <Button x:Name="PowerButton" Classes="primary" Click="PowerClicked" Margin="0,10,0,0" MinWidth="142">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Path Stroke="{Binding Foreground, ElementName=PowerButton}" StrokeThickness="2" StrokeLineCap="Round"
+                          Data="M5,3.5 A8,8 0 1 0 15,3.5 M10,1 L10,10" Width="20" Height="20" VerticalAlignment="Center" />
+                    <TextBlock x:Name="PowerText" Text="{x:Static local:Labels.Connect}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+            </Grid>
+          </Grid>
+          <Border Grid.Row="1" Background="#F2132032" BorderBrush="#35485D" BorderThickness="0,1,0,0" Padding="24,16">
+            <Grid ColumnDefinitions="*,1,*,1,*">
+              <StackPanel Spacing="5"><TextBlock Text="{x:Static local:Labels.Uptime}" Classes="subtle"/><TextBlock Classes="metric" x:Name="TimeText" Text="—" /></StackPanel>
+              <Border Grid.Column="1" Background="#34485F" Margin="0,5" />
+              <StackPanel Grid.Column="2" Margin="18,0,0,0" Spacing="5"><TextBlock Text="{x:Static local:Labels.Latency}" Classes="subtle"/><TextBlock Classes="metric" x:Name="LatencyText" Text="—" /></StackPanel>
+              <Border Grid.Column="3" Background="#34485F" Margin="0,5" />
+              <StackPanel Grid.Column="4" Margin="18,0,0,0" Spacing="5"><TextBlock Text="{x:Static local:Labels.Download}" Classes="subtle"/><TextBlock Classes="metric" x:Name="SpeedText" Text="—" /></StackPanel>
+            </Grid>
+          </Border>
         </Grid>
       </Border>
-
-      <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" RowSpacing="16">
-        <Border Classes="card" Padding="22">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Spacing="7">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="#EF4444" VerticalAlignment="Center" />
-                <TextBlock Text="CONNECTION STATUS" Classes="eyebrow" />
-              </StackPanel>
-              <TextBlock x:Name="StatusText" Text="Disconnected" FontSize="24" FontWeight="SemiBold" Foreground="#EF4444" />
-              <TextBlock x:Name="PerformanceText" Text="Proxy latency — · Download —" Classes="muted" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <Button Content="Best route" Classes="primary" Click="ConnectBestClicked" />
-              <Button Content="Disconnect" Click="DisconnectClicked" />
-            </StackPanel>
-          </Grid>
-        </Border>
-
-        <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="12">
-          <Border Classes="card" Padding="16"><StackPanel Spacing="5">
-            <TextBlock Text="SELECTED ROUTE" Classes="eyebrow" />
-            <TextBlock x:Name="SelectedNodeNameText" Text="No connection selected" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-            <TextBlock x:Name="SelectedNodeEndpointText" Text="Choose one from the library" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" />
-          </StackPanel></Border>
-          <Border Grid.Column="1" Classes="card" Padding="16"><StackPanel Spacing="5">
-            <TextBlock Text="TRAFFIC MODE" Classes="eyebrow" />
-            <ComboBox x:Name="ModeComboBox" SelectedIndex="0">
-              <ComboBoxItem Content="System proxy" Tag="system-proxy" /><ComboBoxItem Content="TUN (administrator)" Tag="tun" />
+      <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="10" Margin="0,16">
+        <Button Grid.Column="0" x:Name="SpeedButton" ToolTip.Tip="{x:Static local:Labels.TestHint}" Click="SpeedTestClicked" HorizontalAlignment="Stretch" Padding="6,12">
+          <StackPanel Orientation="Horizontal" Spacing="9">
+            <Path Stroke="#8FDFFF" StrokeThickness="1.65" Data="M1,15 A9,9 0 1 1 19,15 M10,12 L15,6 M3,15 L17,15" Width="20" Height="20" VerticalAlignment="Center"/>
+            <TextBlock Text="{x:Static local:Labels.Speed}" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="1" x:Name="DiagnoseButton" Click="DiagnoseClicked" HorizontalAlignment="Stretch" Padding="6,12">
+          <StackPanel Orientation="Horizontal" Spacing="9">
+            <Path Stroke="#8FDFFF" StrokeThickness="1.65" Data="M0,10 L5,10 L8,2 L12,18 L15,10 L20,10" Width="20" Height="20" VerticalAlignment="Center"/>
+            <TextBlock Text="{x:Static local:Labels.Diagnose}" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="2" x:Name="ExportButton" Click="ExportDiagnosticsClicked" HorizontalAlignment="Stretch" Padding="6,12">
+          <StackPanel Orientation="Horizontal" Spacing="9">
+            <Path Stroke="#8FDFFF" StrokeThickness="1.65" Data="M10,0 L10,13 M4,7 L10,13 L16,7 M2,13 L2,18 L18,18 L18,13" Width="20" Height="20" VerticalAlignment="Center"/>
+            <TextBlock Text="{x:Static local:Labels.Export}" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+      </Grid>
+      <Border Grid.Row="3" Classes="panel" Padding="16,12">
+        <Grid RowDefinitions="Auto,*">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" Margin="3,0,0,10">
+            <TextBlock Text="{x:Static local:Labels.Activity}" Classes="title" />
+            <ComboBox Grid.Column="1" x:Name="LogLevelComboBox" SelectedIndex="2" ToolTip.Tip="{x:Static local:Labels.LogHint}" MinWidth="98" Padding="10,5" FontSize="13">
+              <ComboBoxItem Content="Trace" Tag="trace"/><ComboBoxItem Content="Debug" Tag="debug"/>
+              <ComboBoxItem Content="Info" Tag="info"/><ComboBoxItem Content="Warn" Tag="warn"/><ComboBoxItem Content="Error" Tag="error"/>
             </ComboBox>
-          </StackPanel></Border>
-          <Border Grid.Column="2" Classes="card" Padding="16"><StackPanel Spacing="5">
-            <TextBlock Text="LIVE LOG LEVEL" Classes="eyebrow" />
-            <ComboBox x:Name="LogLevelComboBox" SelectedIndex="2">
-              <ComboBoxItem Content="Trace" Tag="trace" /><ComboBoxItem Content="Debug" Tag="debug" />
-              <ComboBoxItem Content="Info" Tag="info" /><ComboBoxItem Content="Warn" Tag="warn" /><ComboBoxItem Content="Error" Tag="error" />
-            </ComboBox>
-          </StackPanel></Border>
-        </Grid>
-
-        <Border Grid.Row="2" Classes="card"><Grid RowDefinitions="Auto,*">
-          <Grid ColumnDefinitions="*,Auto" Margin="18,13">
-            <StackPanel><TextBlock Text="LIVE ACTIVITY" Classes="eyebrow" />
-              <TextBlock Text="Transient proxy-core events · never stored on disk" Classes="muted" FontSize="11" /></StackPanel>
-            <Button Grid.Column="1" Content="Clear" Click="ClearLogClicked" />
+            <Button Grid.Column="2" Classes="flat" Content="{x:Static local:Labels.Clear}" Click="ClearLogClicked" FontSize="13"/>
           </Grid>
-          <ListBox Grid.Row="1" x:Name="LogList" BorderThickness="0" Background="#0B111D" ScrollViewer.HorizontalScrollBarVisibility="Auto">
-            <ListBox.ItemTemplate><DataTemplate>
-              <Grid ColumnDefinitions="62,58,*" Margin="12,5">
-                <TextBlock Text="{Binding Time}" Classes="muted" FontFamily="Cascadia Mono, Consolas" FontSize="11" />
-                <TextBlock Grid.Column="1" Text="{Binding Level}" Foreground="#93C5FD" FontWeight="Bold" FontSize="11" />
-                <TextBlock Grid.Column="2" Text="{Binding Message}" FontFamily="Cascadia Mono, Consolas" FontSize="11" TextTrimming="CharacterEllipsis" />
-              </Grid>
-            </DataTemplate></ListBox.ItemTemplate>
+          <ListBox Grid.Row="1" x:Name="LogList" Classes="events" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="73,57,*" ToolTip.Tip="{Binding Message}">
+                  <TextBlock Text="{Binding Time}" FontFamily="Consolas" Classes="subtle" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="{Binding Level}" Foreground="{Binding Color}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="13" TextWrapping="Wrap" Foreground="#D1DDEC"/>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
           </ListBox>
-        </Grid></Border>
+          <TextBlock x:Name="EmptyLog" Grid.Row="1" Classes="subtle" Text="{x:Static local:Labels.Monitor}" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False" />
+        </Grid>
+      </Border>
+      <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="2,14">
+        <TextBlock x:Name="MessageText" Classes="subtle" TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Column="1" x:Name="EndpointText" Classes="subtle" />
       </Grid>
-
-      <StackPanel Grid.Column="2" Spacing="16">
-        <Border Classes="card" Padding="18"><StackPanel Spacing="12">
-          <TextBlock Text="QUICK ACTIONS" Classes="eyebrow" />
-          <Button Content="Test all routes" Click="ProbeClicked" HorizontalAlignment="Stretch" />
-          <Button Content="Run speed test" Click="SpeedTestClicked" HorizontalAlignment="Stretch" />
-          <Button Content="Export support ZIP" Click="ExportDiagnosticsClicked" HorizontalAlignment="Stretch" />
-        </StackPanel></Border>
-        <Border Classes="card" Padding="18"><StackPanel Spacing="8">
-          <TextBlock Text="LOCAL PROXY" Classes="eyebrow" /><TextBlock Text="127.0.0.1:2080" FontSize="18" FontWeight="SemiBold" />
-          <TextBlock Text="Applications using the Windows system proxy are routed automatically while connected." Classes="muted" FontSize="11" TextWrapping="Wrap" />
-        </StackPanel></Border>
-        <Border Classes="card" Padding="18"><StackPanel Spacing="8">
-          <TextBlock Text="HOW ROUTING WORKS" Classes="eyebrow" />
-          <TextBlock Text="Best route favors stability first, then latency. Small score changes do not interrupt an active connection." Classes="muted" FontSize="11" TextWrapping="Wrap" />
-        </StackPanel></Border>
-      </StackPanel>
     </Grid>
-
-    <Border Grid.Row="2" Background="#0C1220" BorderBrush="#243047" BorderThickness="0,1,0,0" Padding="22,10">
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Text="Credentials stay protected and the previous system proxy is restored on disconnect." Classes="muted" FontSize="11" VerticalAlignment="Center" />
-        <Menu Grid.Column="1" Background="Transparent"><MenuItem Header="More">
-          <MenuItem Header="Import link..." Click="ImportLinkClicked" /><MenuItem Header="Import subscription..." Click="ImportSubscriptionMenuItemClicked" />
-          <Separator /><MenuItem Header="Clear live activity" Click="ClearLogClicked" /><MenuItem Header="Exit" Click="ExitClicked" />
-        </MenuItem></Menu>
-      </Grid>
-    </Border>
   </Grid>
 </Window>
