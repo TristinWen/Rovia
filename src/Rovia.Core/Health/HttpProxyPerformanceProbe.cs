@@ -30,7 +30,7 @@ public sealed class HttpProxyPerformanceProbe : IProxyPerformanceProbe, IDisposa
         if (maximumBytes < 1)
             throw new ArgumentOutOfRangeException(nameof(maximumBytes));
         _latencyTarget  = latencyTarget ?? new("https://www.google.com/generate_204");
-        _downloadTarget = downloadTarget ?? new("http://speedtest.tele2.net/10MB.zip");
+        _downloadTarget = downloadTarget ?? new("https://speed.cloudflare.com/__down?bytes=524288");
         _latencySamples = latencySamples;
         _maximumBytes   = maximumBytes;
         _maximumDownloadDuration = maximumDownloadDuration ?? TimeSpan.FromSeconds(3);
@@ -39,6 +39,7 @@ public sealed class HttpProxyPerformanceProbe : IProxyPerformanceProbe, IDisposa
 
     public async Task<ProxyPerformance> MeasureAsync(Uri proxyEndpoint, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         HttpClient client = GetClient(proxyEndpoint);
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(_timeout);
@@ -52,19 +53,28 @@ public sealed class HttpProxyPerformanceProbe : IProxyPerformanceProbe, IDisposa
             double latency = samples[samples.Count / 2];
             try
             {
-                (long bytes, TimeSpan duration) = await MeasureDownloadAsync(client, timeout.Token);
+                // The budget covers the initial request and every read, including a silent server.
+                using var download = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                download.CancelAfter(_maximumDownloadDuration);
+                (long bytes, TimeSpan duration) = await MeasureDownloadAsync(client, download.Token);
+                download.Token.ThrowIfCancellationRequested();
                 double mbps = duration.TotalSeconds > 0 ? bytes * 8d / duration.TotalSeconds / 1_000_000d : 0;
                 return new(latency, mbps, bytes, DateTimeOffset.UtcNow, "Performance measurement completed.");
             }
             catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or IOException)
             {
-                string message = exception is OperationCanceledException ? "Download measurement timed out; latency is available." : $"Download measurement failed; latency is available. {exception.Message}";
+                cancellationToken.ThrowIfCancellationRequested();
+                string message = exception is OperationCanceledException
+                    ? "Download measurement timed out. Latency is available."
+                    : "Download measurement failed. Latency is available.";
                 return new(latency, null, 0, DateTimeOffset.UtcNow, message);
             }
         }
         catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or IOException)
         {
-            return new(null, null, 0, DateTimeOffset.UtcNow, exception is OperationCanceledException ? "Performance measurement timed out." : exception.Message);
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(null, null, 0, DateTimeOffset.UtcNow,
+                exception is OperationCanceledException ? "Performance measurement timed out." : "Latency measurement failed.");
         }
     }
 
@@ -78,6 +88,9 @@ public sealed class HttpProxyPerformanceProbe : IProxyPerformanceProbe, IDisposa
         {
             Proxy                  = new WebProxy(proxyEndpoint),
             UseProxy               = true,
+            UseCookies             = false,
+            AllowAutoRedirect      = false,
+            MaxResponseDrainSize   = 0,
             ConnectTimeout         = TimeSpan.FromSeconds(5),
             PooledConnectionLifetime = TimeSpan.FromMinutes(10)
         });
@@ -102,7 +115,7 @@ public sealed class HttpProxyPerformanceProbe : IProxyPerformanceProbe, IDisposa
         byte[] buffer = new byte[64 * 1024];
         long total = 0;
         Stopwatch stopwatch = Stopwatch.StartNew();
-        while (total < _maximumBytes && stopwatch.Elapsed < _maximumDownloadDuration)
+        while (total < _maximumBytes)
         {
             int requested = (int)Math.Min(buffer.Length, _maximumBytes - total);
             int read      = await stream.ReadAsync(buffer.AsMemory(0, requested), cancellationToken);
