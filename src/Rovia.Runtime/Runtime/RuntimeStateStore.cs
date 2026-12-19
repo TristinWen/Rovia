@@ -36,6 +36,16 @@ public sealed class RuntimeStateStore(string path)
         }
     }
 
+    /// <summary>Confirm backend identity independently of the host's last status publication.</summary>
+    public static bool HasLiveBackend(RuntimeState state)
+    {
+        if (state is not { IsRunning: true, BackendProcessId: > 0, BackendStartedUtcTicks: > 0 } ||
+            state.BackendProcessId == state.ProcessId)
+            return false;
+        try { return IsProcessAlive(state.BackendProcessId.Value, state.BackendStartedUtcTicks); }
+        catch (IOException) { return false; } // An unverifiable backend cannot be shared.
+    }
+
     private static bool IsProcessAlive(int processId, long? startedUtcTicks)
     {
         try

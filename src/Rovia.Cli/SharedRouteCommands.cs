@@ -18,8 +18,10 @@ internal static partial class RoviaCli
     {
         if (!OperatingSystem.IsWindows()) throw new TaskRouteException("unsupported_policy");
         var state = await DiagnosticStateAsync(directory).WaitAsync(token);
-        if (state is not { TrafficMode: "system-proxy", LocalEndpoint: not null, BackendStartedUtcTicks: > 0 })
+        if (state is not { TrafficMode: "system-proxy", LocalEndpoint: not null })
             throw new TaskRouteException("not_connected");
+        // Both status snapshots can outlive the backend until the host's next supervision tick.
+        if (!RuntimeStateStore.HasLiveBackend(state)) throw new TaskRouteException("route_changed");
         var endpoint = new Uri(state.LocalEndpoint);
         var settings = new WindowsSystemProxySettings().Read();
         if (endpoint.Host != "127.0.0.1" || !settings.Enabled || settings.AutoConfigUrl is not null ||

@@ -6,6 +6,25 @@ namespace Rovia.Runtime.Tests;
 public sealed class RuntimeStateStoreTests
 {
     [Fact]
+    public void SharedRouteRequiresALiveBackendWithThePublishedCreationTime()
+    {
+        using var backend = System.Diagnostics.Process.GetCurrentProcess();
+        long ticks = backend.StartTime.ToUniversalTime().Ticks;
+        var state = new RuntimeState
+        {
+            IsRunning = true, ProcessId = backend.Id + 1,
+            BackendProcessId = backend.Id, BackendStartedUtcTicks = ticks
+        };
+        Assert.True(RuntimeStateStore.HasLiveBackend(state));
+        Assert.False(RuntimeStateStore.HasLiveBackend(state with { BackendStartedUtcTicks = ticks - 1 }));
+        Assert.False(RuntimeStateStore.HasLiveBackend(state with { BackendStartedUtcTicks = null }));
+        Assert.False(RuntimeStateStore.HasLiveBackend(state with { BackendProcessId = null }));
+        Assert.False(RuntimeStateStore.HasLiveBackend(state with { BackendProcessId = int.MaxValue }));
+        Assert.False(RuntimeStateStore.HasLiveBackend(state with { ProcessId = backend.Id }));
+        Assert.False(RuntimeStateStore.HasLiveBackend(state with { IsRunning = false }));
+    }
+
+    [Fact]
     public void ReadDistinguishesARecycledHostPidFromALiveHost()
     {
         DirectoryInfo dir = Directory.CreateTempSubdirectory("rovia-pid-");
