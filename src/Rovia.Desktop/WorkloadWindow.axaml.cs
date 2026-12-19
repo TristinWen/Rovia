@@ -32,7 +32,7 @@ public partial class WorkloadWindow : Window
         _run = run ?? new DesktopRuntime(directory).RunAsync;
         InitializeComponent();
         Plans.SelectionChanged += (_, _) => SelectPlan();
-        ActiveProxy.IsCheckedChanged += (_, _) => SelectPlan();
+        RouteChoice.SelectionChanged += (_, _) => SelectPlan();
         Trials.SelectionChanged += (_, _) => DisplayTrial();
         Receipts.SelectionChanged += (_, _) => ShowReceipt(false);
         Keep.IsCheckedChanged += (_, _) => ExampleText();
@@ -52,14 +52,22 @@ public partial class WorkloadWindow : Window
         catch { SetEmpty(Pick("Review local workload files.", "请检查本地任务清单文件。")); }
     }
 
-    private bool Shared => ActiveProxy.IsChecked == true;
-    private string[] RouteOptions => Shared ? ["--active"] : ["--profile", "auto"];
+    private bool UseSystem => RouteChoice.SelectedItem == SystemProxy;
+    private bool Shared => UseSystem || RouteChoice.SelectedItem == ActiveProxy;
+    private string[] RouteOptions => UseSystem ? ["--system"] : Shared ? ["--active"] : ["--profile", "auto"];
 
     private void ExampleText()
     {
         var opt = Keep.IsChecked == true ? "" : " --no-receipt";
         var program = Shared ? "codex.exe" : "<program>";
         TestRoutes.Content = Shared ? MeasureActive : MeasureNow;
+        ModeHint.Text = UseSystem
+            ? Pick("Test the existing Windows proxy on 127.0.0.1 without changing settings or launching Codex.",
+                "验收 Windows 当前使用的 127.0.0.1 本机代理，不修改设置，不启动 Codex。")
+            : Shared ? Pick("Test the system proxy managed by Rovia without launching Codex.", "验收由 Rovia 管理的系统代理，不启动 Codex。")
+            : ReadinessHint;
+        ScopeHint.IsVisible = CopyExample.IsVisible = Shared;
+        ScopeHint.Text = UseSystem ? SystemScope : ActiveScope;
         CopyExample.Content = CopyCommand;
         CopyExample.IsEnabled = Shared && _plan is not null;
         Example.Text = $"rovia run {string.Join(' ', RouteOptions)} --workload {Plans.SelectedItem as string ?? "<name>"}{opt} -- {program}";
@@ -243,8 +251,10 @@ public partial class WorkloadWindow : Window
 
     private async void MeasureClicked(object? sender, RoutedEventArgs args)
     {
-        var message = Shared
-            ? Pick("Check egress and send public GET requests through the connected Rovia system proxy? This test will not launch Codex.",
+        var message = UseSystem
+            ? Pick("Use the current Windows proxy to check egress and send public GET requests to the saved targets? Only continue if you trust this local proxy. Its upstream route and DNS are unknown.",
+                "通过 Windows 当前的本机代理检查出口并访问公开检测目标？上游线路和 DNS 未知，请仅在信任该代理时继续。")
+            : Shared ? Pick("Check egress and send public GET requests through the connected Rovia system proxy? This test will not launch Codex.",
                 "通过已连接的 Rovia 系统代理检查出口并访问清单中的公开检测目标？本次验收不会启动 Codex。")
             : Pick("Check egress and send public GET requests to each saved target on up to three candidates? This can take two minutes.",
                 "将检查出口，并通过最多三条候选线路访问清单中的公开检测目标。最长约两分钟。");
@@ -286,12 +296,17 @@ public partial class WorkloadWindow : Window
             Display(trials, CurrentLimits());
             Details.Text = error switch
             {
+                "system_proxy_mismatch" when UseSystem => Pick("Windows must already use a single proxy at 127.0.0.1 with a port and no PAC script.",
+                    "请检查 Windows 代理。仅支持单个 127.0.0.1 地址和端口，不能同时使用 PAC 脚本。"),
                 "not_connected" or "system_proxy_mismatch" => Pick("Connect Rovia in system proxy mode and retry.", "请先使用 Rovia 的系统代理模式连接，再重试。"),
+                "route_changed" when UseSystem => Pick("The proxy or its listener changed or could not be verified. Check the local proxy before retrying.",
+                    "代理或监听进程发生变化，或无法核实其身份。请检查本机代理后重试。"),
                 "route_changed" => Pick("The route changed. Test the new connection again.", "线路已变更，请重新验收当前连接。"),
                 "unsupported_policy" => Pick("Review direct, per-app or incompatible backend policies.", "请检查直连、应用分流规则及后端兼容性。"),
                 "profile_not_found" or "no_route" => Pick("Import a compatible, reachable route first.", "请先导入兼容且可用的节点。"),
                 "workload_rejected" => Pick("No route met every limit. Compare the samples by trial.", "没有线路同时达标。可切换采样批次查看每项差距。"),
                 _ when passed => Pick("Sample / limit in ms. This test does not guarantee future traffic.", "实测耗时 / 上限，单位毫秒。仅反映本次采样。"),
+                _ when UseSystem => Pick("Check the local Windows proxy and service targets.", "请检查 Windows 本机代理与服务目标。"),
                 _ => Pick("Check your targets, routes and local backend installation.", "请检查服务目标、可用节点与本机后端安装。")
             };
             if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("storage", out var storage) && storage.GetString() == "unavailable")

@@ -126,10 +126,12 @@ public sealed class WindowTests : IDisposable
         finally { window.Close(); }
     }
 
-    [AvaloniaFact]
-    public async Task CodexExampleAndPreflightShareTheSameProxyAndReceiptOptions()
+    [AvaloniaTheory]
+    [InlineData("zh-CN")]
+    [InlineData("en-US")]
+    public async Task CodexExampleAndPreflightShareTheSameProxyAndReceiptOptions(string culture)
     {
-        CultureInfo.CurrentUICulture = new("zh-CN");
+        CultureInfo.CurrentUICulture = new(culture);
         string directory = _directory.FullName;
         new WorkloadPlan(1, [new("model", 900)]).Save(directory, "coding");
         File.WriteAllText(Path.Combine(directory, "service-targets.json"),
@@ -144,7 +146,10 @@ public sealed class WindowTests : IDisposable
         try
         {
             window.Show();
-            window.ActiveProxy.IsChecked = true;
+            Assert.Equal(0, window.RouteChoice.SelectedIndex);
+            Assert.False(window.CopyExample.IsVisible);
+            window.RouteChoice.SelectedItem = window.ActiveProxy;
+            Assert.True(window.CopyExample.IsVisible);
             Assert.True(window.CopyExample.IsEnabled);
             Assert.Equal("rovia run --active --workload coding -- codex.exe", window.Example.Text);
             window.Keep.IsChecked = false;
@@ -152,13 +157,27 @@ public sealed class WindowTests : IDisposable
             Assert.Empty(calls);
             await window.MeasureAsync();
             Assert.Equal(new[] { "preflight", "--active", "--workload", "coding", "--json", "--no-receipt" }, Assert.Single(calls));
-            Assert.Contains("系统代理", window.Details.Text);
-            Capture(window, "readiness-codex");
-            window.ActiveProxy.IsChecked = false;
+            Assert.Contains("Rovia", window.Details.Text);
+            Capture(window, culture == "zh-CN" ? "readiness-codex" : "readiness-codex-en");
+            window.RouteChoice.SelectedItem = window.SystemProxy;
+            Assert.DoesNotContain("Rovia", window.Details.Text);
+            Assert.True(window.CopyExample.IsEnabled);
+            Assert.Contains("DNS", window.ScopeHint.Text);
+            Assert.Contains(culture == "zh-CN" ? "信任" : "trust", window.ScopeHint.Text);
+            Assert.Equal("rovia run --system --workload coding --no-receipt -- codex.exe", window.Example.Text);
+            window.Keep.IsChecked = true;
+            Assert.Equal("rovia run --system --workload coding -- codex.exe", window.Example.Text);
+            Assert.Single(calls);
+            await window.MeasureAsync();
+            Assert.Equal(new[] { "preflight", "--system", "--workload", "coding", "--json" }, calls[1]);
+            Assert.Contains("127.0.0.1", window.Details.Text);
+            Capture(window, culture == "zh-CN" ? "readiness-system" : "readiness-system-en");
+            window.RouteChoice.SelectedIndex = 0;
             Assert.Contains("--profile auto", window.Example.Text);
             Assert.DoesNotContain("Codex", window.Example.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("系统代理", window.Details.Text);
-            Assert.Single(calls);
+            Assert.DoesNotContain("127.0.0.1", window.Details.Text);
+            Assert.False(window.ScopeHint.IsVisible);
+            Assert.Equal(2, calls.Count);
         }
         finally { window.Close(); }
     }
@@ -175,7 +194,9 @@ public sealed class WindowTests : IDisposable
             Assert.False(window.Replay.IsEnabled);
             Assert.Contains("service targets", window.Headline.Text);
             Capture(window, "ready-empty");
-            window.ActiveProxy.IsChecked = true;
+            window.RouteChoice.SelectedItem = window.ActiveProxy;
+            Assert.False(window.CopyExample.IsEnabled);
+            window.RouteChoice.SelectedItem = window.SystemProxy;
             Assert.False(window.CopyExample.IsEnabled);
         }
         finally { window.Close(); }

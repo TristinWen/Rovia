@@ -4,11 +4,21 @@
         WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
   <Grid>
   <Grid x:Name="Controls" RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="24,20" RowSpacing="14">
-    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="16" RowDefinitions="Auto,Auto" RowSpacing="4">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="4">
       <TextBlock Classes="title" Text="{x:Static local:Labels.Readiness}" FontSize="23"/>
-      <CheckBox Grid.Column="1" x:Name="ActiveProxy" Content="{x:Static local:Labels.UseActiveProxy}" VerticalAlignment="Center"/>
+      <Border Grid.Column="1" CornerRadius="11" Padding="3" Background="#131C2A" VerticalAlignment="Center">
+        <ListBox x:Name="RouteChoice" SelectionMode="AlwaysSelected" SelectedIndex="0"
+                 AutomationProperties.Name="{x:Static local:Labels.RouteSource}">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2"/></ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBoxItem Content="{x:Static local:Labels.PrivateRoute}"/>
+          <ListBoxItem x:Name="ActiveProxy" Content="{x:Static local:Labels.RoviaRoute}"/>
+          <ListBoxItem x:Name="SystemProxy" Content="{x:Static local:Labels.WindowsRoute}"/>
+        </ListBox>
+      </Border>
       <Button Grid.Column="2" Click="TargetsClicked" Content="{x:Static local:Labels.TargetSettings}"/>
-      <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Classes="subtle" Text="{x:Static local:Labels.ReadinessHint}" TextWrapping="Wrap"/>
+      <TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="ModeHint" Classes="subtle" TextWrapping="Wrap"/>
     </Grid>
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="9">
       <ComboBox x:Name="Plans" HorizontalAlignment="Stretch" VerticalAlignment="Center"
@@ -74,10 +84,9 @@
           <TextBlock Text="{x:Static local:Labels.NewEvidence}" Foreground="#9CCBDD" FontSize="12" TextWrapping="Wrap"/>
           <SelectableTextBlock x:Name="Example" FontFamily="Consolas" Foreground="#81E6FF" TextWrapping="Wrap"/>
         </StackPanel>
-        <Button Grid.Column="1" x:Name="CopyExample" IsVisible="{Binding IsChecked, ElementName=ActiveProxy}"
+        <Button Grid.Column="1" x:Name="CopyExample"
                 VerticalAlignment="Center" Click="CopyClicked" Content="{x:Static local:Labels.CopyCommand}"/>
-        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" IsVisible="{Binding IsChecked, ElementName=ActiveProxy}"
-                   Text="{x:Static local:Labels.ActiveScope}" Foreground="#FFC082" FontSize="13" TextWrapping="Wrap"/>
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" x:Name="ScopeHint" Foreground="#FFC082" FontSize="13" TextWrapping="Wrap"/>
       </Grid>
     </Border>
   </Grid>

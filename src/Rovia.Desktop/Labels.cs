@@ -15,7 +15,7 @@ public static class Labels
     public static string Tasks => Pick("Task sessions", "任务会话");
     public static string AppRoutes => Pick("App routing", "应用分流");
     public static string Guard => Pick("Kill switch", "断线保护");
-    public static string LaunchHint => Pick("Tasks use a private proxy or share the connected Rovia proxy with --active. Closing this panel leaves tasks running.", "任务可使用独立代理，也可通过 --active 共享已连接的 Rovia 系统代理。关闭面板不影响正在运行的任务。");
+    public static string LaunchHint => Pick("Use a private route, the connected Rovia proxy (--active) or a trusted local Windows proxy (--system). Closing this panel leaves tasks running.", "可使用独立线路、已连接的 Rovia 代理（--active）或可信的本机 Windows 代理（--system）。关闭面板不影响正在运行的任务。");
     public static string NoTasks => Pick("No running tasks", "暂无运行中的任务");
     public static string Reload => Pick("Refresh", "刷新");
     public static string StopTask => Pick("Stop selected task", "停止选中任务");
@@ -48,10 +48,15 @@ public static class Labels
     public static string EditWorkload => Pick("Edit", "编辑");
     public static string NewWorkload => Pick("New workload", "新建清单");
     public static string MeasureNow => Pick("Test auto routes", "验收自动线路");
-    public static string UseActiveProxy => Pick("Codex · Use connected system proxy", "Codex · 使用已连接的系统代理");
+    public static string RouteSource => Pick("Proxy for this workload", "任务代理来源");
+    public static string PrivateRoute => Pick("Private · auto", "独立选路");
+    public static string RoviaRoute => Pick("Rovia proxy", "Rovia 代理");
+    public static string WindowsRoute => Pick("Windows proxy", "Windows 代理");
     public static string MeasureActive => Pick("Test current proxy", "验收当前代理");
     public static string ActiveScope => Pick("Connect Rovia in system proxy mode first. Only proxy-aware traffic is covered. Conflicting proxy settings in the Codex .env file block launch.",
         "先连接 Rovia 系统代理。仅覆盖遵循代理的流量。若 Codex 的 .env 指定了其他代理，将阻止启动。");
+    public static string SystemScope => Pick("Only use a local proxy you trust. Its upstream route and DNS are unknown. Traffic may bypass the proxy. A conflicting proxy in the Codex .env file blocks launch.",
+        "仅使用你信任的本机代理。上游线路和 DNS 未知，可能直连。Codex 的 .env 代理设置冲突会阻止启动。");
     public static string CopyCommand => Pick("Copy command", "复制命令");
     public static string TrialName => Pick("Trial", "本次采样");
     public static string Dependency => Pick("Dependency", "服务依赖");
