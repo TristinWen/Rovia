@@ -21,6 +21,15 @@ public sealed class RuntimeSessionTests : IDisposable
     }
 
     [Fact]
+    public void UnavailableBackend_DoesNotPublishReadyState()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            _session.PublishRoute(_first, _backend with { IsRunning = false }, "Connected."));
+        Assert.Null(_store.Read());
+        Assert.False(_session.Read().IsRunning);
+    }
+
+    [Fact]
     public async Task SwitchingRoutes_PreservesSessionAndClearsPreviousPerformance()
     {
         Assert.Null(_store.Read());

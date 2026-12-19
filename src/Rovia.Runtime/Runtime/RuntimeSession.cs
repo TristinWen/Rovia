@@ -17,6 +17,8 @@ public sealed class RuntimeSession(RuntimeStateStore store, string trafficMode, 
 
     public void PublishRoute(ProxyNode node, BackendStatus backend, string message)
     {
+        if (!backend.IsRunning || backend.LocalEndpoint is null)
+            throw new InvalidOperationException("Cannot publish a route without a running proxy endpoint.");
         lock (_gate)
         {
             // A fresh snapshot invalidates speed samples, including when switching back to the same node.

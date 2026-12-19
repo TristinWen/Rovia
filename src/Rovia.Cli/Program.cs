@@ -298,8 +298,8 @@ internal static class RoviaCli
         string historyPath  = Path.Combine(dataDirectory, "route-history.json");
         string snapshotPath = Path.Combine(dataDirectory, "system-proxy.json");
         string pipeName     = $"rovia-{Environment.UserName}";
-        string trafficMode = requestedOptions.Mode == SingBoxConnectionMode.Tun ? "tun" : "system-proxy";
-        string connected   = $"{verification.Message} Fastest response: {egress.Target.Host} in {egress.Duration.TotalMilliseconds:0} ms.";
+        string trafficMode  = requestedOptions.Mode == SingBoxConnectionMode.Tun ? "tun" : "system-proxy";
+        string connected    = $"{verification.Message} Fastest response: {egress.Target.Host} in {egress.Duration.TotalMilliseconds:0} ms.";
         string? backendExit = null;
         using HttpProxyPerformanceProbe performanceProbe = new();
         using CancellationTokenSource exit = new();
@@ -311,11 +311,11 @@ internal static class RoviaCli
         AdaptiveRouteMonitor monitor = new(engine, new RouteHistoryStore(historyPath), TimeSpan.FromSeconds(30),
             new HealthHistoryStore(Path.Combine(dataDirectory, "health-history.json")), evaluationSignal)
         {
-            RouteChangedAsync = async (change, token) =>
+            RouteChangedAsync = async (selected, change, token) =>
             {
                 BackendStatus current = await engine.GetStatusAsync(token);
                 token.ThrowIfCancellationRequested();
-                session.PublishRoute(engine.CurrentNode!, current, change.Reason);
+                session.PublishRoute(selected, current, change.Reason);
                 log.Write("Information", "route.changed", $"{change.PreviousNodeId ?? "none"} -> {change.CurrentNodeId}: {change.Reason}");
             }
         };

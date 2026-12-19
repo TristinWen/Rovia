@@ -30,7 +30,12 @@ public sealed class RuntimeControlServer(
             stopRequested();
         }
 
-        await Task.WhenAll(Enumerable.Range(0, ListenerCount).Select(_ => ListenAsync(RequestStop, lifetime.Token)));
+        Task[] listeners = Enumerable.Range(0, ListenerCount)
+            .Select(_ => ListenAsync(RequestStop, lifetime.Token)).ToArray();
+        // If a listener exits unexpectedly, drain the others before surfacing its failure.
+        await Task.WhenAny(listeners);
+        lifetime.Cancel();
+        await Task.WhenAll(listeners);
     }
 
     private async Task ListenAsync(Action requestStop, CancellationToken cancellationToken)
@@ -53,9 +58,13 @@ public sealed class RuntimeControlServer(
                 string command = line.Trim().ToLowerInvariant();
                 string response = await RespondAsync(command, cancellationToken);
                 io.CancelAfter(IoTimeout);
-                await pipe.WriteAsync(Encoding.UTF8.GetBytes(response + "\n"), io.Token);
-                if (command == "disconnect")
-                    requestStop();
+                try { await pipe.WriteAsync(Encoding.UTF8.GetBytes(response + "\n"), io.Token); }
+                finally
+                {
+                    // Honor a received disconnect even if the client closes before the acknowledgement.
+                    if (command == "disconnect")
+                        requestStop();
+                }
             }
             catch (IOException) { /* A closed client must not stop the other listeners. */ }
             catch (OperationCanceledException) { /* Client I/O deadline or host shutdown. */ }
@@ -93,7 +102,11 @@ public sealed class RuntimeControlServer(
             await speedTestRequested!(cancellationToken);
             return stateProvider();
         }
-        catch (Exception ex) when (ex is IOException or HttpRequestException or TimeoutException)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Unavailable("Speed test timed out.");
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException or TimeoutException or UnauthorizedAccessException)
         {
             return Unavailable("Speed test failed.");
         }
