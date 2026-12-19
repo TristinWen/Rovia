@@ -32,11 +32,15 @@
   </ItemGroup>
 
   <Target Name="CopyCliRuntime" AfterTargets="Build">
+    <PropertyGroup>
+      <CliRuntimeDir>..\Rovia.Cli\bin\$(Configuration)\$(TargetFramework)\</CliRuntimeDir>
+      <CliRuntimeDir Condition="'$(RuntimeIdentifier)' != '' and '$(AppendRuntimeIdentifierToOutputPath)' != 'false'">$(CliRuntimeDir)$(RuntimeIdentifier)\</CliRuntimeDir>
+    </PropertyGroup>
     <ItemGroup>
-      <CliRuntimeFile Include="..\Rovia.Cli\bin\$(Configuration)\$(TargetFramework)\rovia.exe" />
-      <CliRuntimeFile Include="..\Rovia.Cli\bin\$(Configuration)\$(TargetFramework)\rovia.dll" />
-      <CliRuntimeFile Include="..\Rovia.Cli\bin\$(Configuration)\$(TargetFramework)\rovia.deps.json" />
-      <CliRuntimeFile Include="..\Rovia.Cli\bin\$(Configuration)\$(TargetFramework)\rovia.runtimeconfig.json" />
+      <CliRuntimeFile Include="$(CliRuntimeDir)rovia.exe" />
+      <CliRuntimeFile Include="$(CliRuntimeDir)rovia.dll" />
+      <CliRuntimeFile Include="$(CliRuntimeDir)rovia.deps.json" />
+      <CliRuntimeFile Include="$(CliRuntimeDir)rovia.runtimeconfig.json" />
     </ItemGroup>
     <Copy SourceFiles="@(CliRuntimeFile)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
   </Target>
