@@ -1,0 +1,78 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Rovia.Desktop" x:Class="Rovia.Desktop.WorkloadWindow"
+        Width="830" Height="705" MinWidth="740" MinHeight="625" Title="{x:Static local:Labels.Readiness}"
+        WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
+  <Grid x:Name="Controls" RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="24,20" RowSpacing="14">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="title" Text="{x:Static local:Labels.Readiness}" FontSize="23"/>
+        <TextBlock Classes="subtle" Text="{x:Static local:Labels.ReadinessHint}" TextWrapping="Wrap"/>
+      </StackPanel>
+      <Button Grid.Column="1" VerticalAlignment="Top" Click="TargetsClicked" Content="{x:Static local:Labels.TargetSettings}"/>
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="9">
+      <ComboBox x:Name="Plans" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                PlaceholderText="{x:Static local:Labels.ChooseWorkload}" AutomationProperties.Name="{x:Static local:Labels.ChooseWorkload}"/>
+      <Button Grid.Column="1" x:Name="Edit" Click="EditClicked" Content="{x:Static local:Labels.EditWorkload}"/>
+      <Button Grid.Column="2" Click="NewClicked" Content="{x:Static local:Labels.NewWorkload}"/>
+      <Button Grid.Column="3" x:Name="TestRoutes" Classes="primary" Click="MeasureClicked" Content="{x:Static local:Labels.MeasureNow}" />
+    </Grid>
+    <Border Grid.Row="2" Classes="panel" Padding="17,14">
+      <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="9">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock x:Name="Headline" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          <ComboBox x:Name="Trials" Grid.Column="1" MinWidth="148" AutomationProperties.Name="{x:Static local:Labels.TrialName}"/>
+        </Grid>
+        <Grid x:Name="Headings" Grid.Row="1" ColumnDefinitions="1.2*,*,*,1.1*" ColumnSpacing="14" Margin="6,6,18,0">
+          <TextBlock Text="{x:Static local:Labels.Dependency}" Classes="subtle"/>
+          <TextBlock Grid.Column="1" Text="{x:Static local:Labels.FirstMs}" Classes="subtle"/>
+          <TextBlock Grid.Column="2" Text="{x:Static local:Labels.GapMs}" Classes="subtle"/>
+          <TextBlock Grid.Column="3" Text="{x:Static local:Labels.Decision}" Classes="subtle"/>
+        </Grid>
+        <StackPanel x:Name="GettingStarted" Grid.Row="2" Spacing="16" VerticalAlignment="Center" Margin="6,0">
+          <TextBlock Text="{x:Static local:Labels.FirstStep}" TextWrapping="Wrap" Foreground="#8CDEFF" FontSize="16"/>
+          <TextBlock Text="{x:Static local:Labels.SecondStep}" TextWrapping="Wrap" FontSize="16"/>
+          <TextBlock Text="{x:Static local:Labels.ThirdStep}" TextWrapping="Wrap" FontSize="16"/>
+        </StackPanel>
+        <ScrollViewer Grid.Row="2" IsVisible="{Binding IsVisible, ElementName=Headings}"  HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl x:Name="Evidence">
+            <ItemsControl.ItemTemplate><DataTemplate>
+              <Border BorderThickness="0,1,0,0" BorderBrush="#263449" Padding="6,10,18,10">
+                <Grid ColumnDefinitions="1.2*,*,*,1.1*" ColumnSpacing="14">
+                  <TextBlock Text="{Binding Alias}" ToolTip.Tip="{Binding Alias}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Spacing="6">
+                    <TextBlock Text="{Binding First}" FontSize="13"/>
+                    <ProgressBar MinWidth="0" Minimum="0" Maximum="100" Height="4" Value="{Binding FirstRatio}" Foreground="{Binding FirstColor}" Background="#263349"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Spacing="6">
+                    <TextBlock Text="{Binding Gap}" FontSize="13"/>
+                    <ProgressBar MinWidth="0" Minimum="0" Maximum="100" Height="4" Value="{Binding GapRatio}" Foreground="{Binding GapColor}" Background="#263349"/>
+                  </StackPanel>
+                  <TextBlock Grid.Column="3" Text="{Binding Verdict}" Foreground="{Binding Color}" FontWeight="Medium" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </Grid>
+              </Border>
+            </DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <TextBlock x:Name="Details" Grid.Row="3" Classes="subtle" TextWrapping="Wrap"/>
+      </Grid>
+    </Border>
+    <Grid Grid.Row="3" RowDefinitions="Auto,Auto" RowSpacing="6">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="{x:Static local:Labels.PastSamples}" VerticalAlignment="Center" FontWeight="SemiBold"/>
+        <CheckBox x:Name="Keep" Grid.Column="1" Content="{x:Static local:Labels.RetainLocal}" IsChecked="True"/>
+      </Grid>
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+        <ComboBox x:Name="Receipts" PlaceholderText="{x:Static local:Labels.NoReceipts}" AutomationProperties.Name="{x:Static local:Labels.PastSamples}" HorizontalAlignment="Stretch"/>
+        <Button Grid.Column="1" x:Name="Replay" Content="{x:Static local:Labels.ReplayLocal}" Click="ReplayClicked"/>
+        <Button Grid.Column="2" Classes="flat danger" Content="{x:Static local:Labels.DiscardHistory}" Click="ClearClicked"/>
+      </Grid>
+    </Grid>
+    <Border Grid.Row="4" Background="#102538" CornerRadius="12" Padding="14,10">
+      <StackPanel Spacing="5">
+        <TextBlock Text="{x:Static local:Labels.NewEvidence}" Foreground="#9CCBDD" FontSize="12" TextWrapping="Wrap"/>
+        <SelectableTextBlock x:Name="Example" FontFamily="Consolas" Foreground="#81E6FF" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

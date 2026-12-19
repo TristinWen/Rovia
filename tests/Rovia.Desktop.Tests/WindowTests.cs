@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Rovia.Config.Storage;
 using Rovia.Core.Models;
 using Rovia.Runtime.Runtime;
+using Rovia.Runtime.Tasks;
 
 [assembly: AvaloniaTestApplication(typeof(Rovia.Desktop.Tests.TestApp))]
 
@@ -26,6 +27,69 @@ public sealed class WindowTests : IDisposable
     private readonly string _pipe = $"rovia-ui-{Guid.NewGuid():N}";
 
     public void Dispose() => _directory.Delete(recursive: true);
+
+    [AvaloniaFact]
+    public async Task ReadinessExplainsEachDependencyAndSimulatesWithoutNetwork()
+    {
+        CultureInfo.CurrentUICulture = new("zh-CN");
+        var dir = _directory.FullName;
+        string json = """{"targets":{"model":"https://model.example.org/test","repo":"https://git.example.org/","packages":"https://packages.example.org/"}}""";
+        File.WriteAllText(Path.Combine(dir, "service-targets.json"), json);
+        var targets = System.Text.Json.JsonSerializer.Deserialize<Rovia.Runtime.Diagnostics.ServiceTargets>(json,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        WorkloadPlan plan = new(1, [new("model", 1200, 300), new("repo", 650), new("packages", 500)]);
+        plan.Save(dir, "coding");
+        WorkloadGate dummy = new(plan, targets);
+        WorkloadTrial failed = new(WorkloadEvaluator.Evaluate(plan,
+            [new(0, 862, 463, "ok"), new(1, 298, null, "ok"), new(2, 149, null, "ok")]));
+        var entry = new WorkloadReceipt(Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow, dummy.TargetKey,
+            "rejected", plan.Needs.Select(n => new WorkloadLimit(n.FirstByteMs, n.MaxGapMs)).ToArray(), [failed]);
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        File.WriteAllText(Path.Combine(dir, "workload-history.json"), System.Text.Json.JsonSerializer.Serialize(new[] { entry }, options));
+        int calls = 0;
+        WorkloadWindow window = new(dir, (_, args) =>
+        {
+            calls++;
+            Assert.Equal(new[] { "preflight", "--profile", "auto", "--workload", "coding", "--json", "--no-receipt" }, args);
+            var reply = new { schemaVersion = 1, operation = "preflight", state = "error", error = new { code = "workload_rejected" },
+                result = new { trials = new[] { failed } } };
+            return Task.FromResult(new CommandResult(2, System.Text.Json.JsonSerializer.Serialize(reply, options), ""));
+        });
+        try
+        {
+            window.Show();
+            Assert.True(window.TestRoutes.IsEnabled);
+            window.Keep.IsChecked = false;
+            await window.MeasureAsync();
+            Assert.Equal("验收未通过", window.Headline.Text);
+            var first = Assert.IsType<WorkloadWindow.Item>(window.Evidence.Items[0]);
+            Assert.Equal("流式停顿超限", first.Verdict);
+            Assert.Equal("463 / 300", first.Gap);
+            Capture(window, "readiness");
+            window.Receipts.SelectedIndex = 0;
+            Assert.True(window.Replay.IsEnabled);
+            window.Replay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Contains("离线复判", window.Headline.Text);
+            Assert.Equal(1, calls);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void ReadinessShowsActionableEmptyStateWithoutStartingTheCli()
+    {
+        CultureInfo.CurrentUICulture = new("en-US");
+        WorkloadWindow window = new(_directory.FullName, (_, _) => throw new InvalidOperationException());
+        try
+        {
+            window.Show();
+            Assert.False(window.TestRoutes.IsEnabled);
+            Assert.False(window.Replay.IsEnabled);
+            Assert.Contains("service targets", window.Headline.Text);
+            Capture(window, "ready-empty");
+        }
+        finally { window.Close(); }
+    }
 
     [AvaloniaFact]
     public async Task TaskSnapshotAndApplicationRulesUseOnlyLocalData()
