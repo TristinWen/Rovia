@@ -32,6 +32,7 @@ internal static partial class RoviaCli
         "launch_failed" => new(code, "Cannot start the requested client.", false),
         "invalid_endpoint" => new(code, "Loopback proxy endpoint required.", false),
         "session_not_found" => new(code, "Task session not found.", false),
+        "cleanup_failed" => new(code, "Close files held by the task, then retry disconnect --session <id> --wait.", true),
         "session_unavailable" => new(code, "Unable to contact this task.", false),
         "target_not_configured" => new(code, "Configure a named HTTPS target.", false),
         "profile_not_active" => new(code, "Select the active route.", false),
@@ -82,7 +83,7 @@ internal static partial class RoviaCli
             new { backend = "sing-box", trafficMode = "tun", customRouting = true },
             new { backend = "xray", trafficMode = "system-proxy", customRouting = false }
         },
-        externalRequests = new[] { "rank", "probe", "diagnose", "speed-test", "connect", "connect-auto" }
+        externalRequests = new[] { "rank", "probe", "diagnose", "speed-test", "connect", "connect-auto", "privacy --test", "run", "subscription-add" }
     };
 
     private static async Task<int> RunAgentCommandAsync(string[] args)
@@ -96,12 +97,13 @@ internal static partial class RoviaCli
 
         bool dryRun = args.Contains("--dry-run");
         bool wait = args.Contains("--wait");
-        int flags = (args.Contains("--json") ? 1 : 0) + (dryRun ? 1 : 0) + (wait ? 1 : 0);
-        if (args.Length != positional.Length + flags || positional.Length != (operation == "connect" ? 2 : 1) ||
+        bool stable = args.Contains("--stable");
+        int flags = (stable ? 1 : 0) + (args.Contains("--json") ? 1 : 0) + (dryRun ? 1 : 0) + (wait ? 1 : 0);
+        if (stable && operation != "connect-auto" || args.Length != positional.Length + flags || positional.Length != (operation == "connect" ? 2 : 1) ||
             dryRun && operation is not ("connect" or "connect-auto" or "disconnect") || wait && operation != "disconnect")
             return WriteAgentResult(operation, errorCode: "invalid_arguments", operationId: operationId);
 
-        AgentReply reply = await ExecuteAgentAsync(operation, positional.ElementAtOrDefault(1), dryRun, wait);
+        AgentReply reply = await ExecuteAgentAsync(operation, positional.ElementAtOrDefault(1), dryRun, wait, stable);
         return WriteAgentReply(operationId is null ? reply : reply with { OperationId = operationId });
     }
 
@@ -122,7 +124,7 @@ internal static partial class RoviaCli
 
     // Callers must validate the operation against their own allowlist. MCP has a smaller, read-only set.
     private static async Task<AgentReply> ExecuteAgentAsync(string operation, string? nodeId = null,
-        bool dryRun = false, bool wait = false)
+        bool dryRun = false, bool wait = false, bool stable = false)
     {
         try
         {
@@ -134,7 +136,7 @@ internal static partial class RoviaCli
                 "list"         => AgentResult(operation, AgentList(directory)),
                 "history"      => AgentResult(operation, AgentHistory(directory)),
                 "probe" or "rank" => await AgentMeasureRoutesAsync(operation, directory),
-                "connect" or "connect-auto" => await AgentConnectAsync(operation, directory, nodeId, dryRun),
+                "connect" or "connect-auto" => await AgentConnectAsync(operation, directory, nodeId, dryRun, stable),
                 "status" or "speed-test" or "diagnose" or "disconnect" =>
                     await AgentControlAsync(operation, directory, dryRun, wait),
                 _ => AgentResult("unknown", errorCode: "unsupported_operation")

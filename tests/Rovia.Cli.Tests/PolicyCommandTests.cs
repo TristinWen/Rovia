@@ -4,6 +4,22 @@ namespace Rovia.Cli.Tests;
 public sealed class PolicyCommandTests
 {
     [Fact]
+    public async Task RejectAmbiguousSessionCommandsAndPreviewStablePolicy()
+    {
+        using CliFixture cli = new();
+        foreach (string op in new[] { "disconnect", "status" })
+        {
+            var result = await cli.RunAsync([op, "--session=bad"]);
+            Assert.Equal(2, result.ExitCode);
+            Assert.Contains("invalid_arguments", result.Output);
+            await cli.JsonAsync(2, op, "--stable");
+        }
+        cli.SeedNode();
+        var preview = await cli.JsonAsync(0, "connect-auto", "--stable", "--dry-run");
+        Assert.Equal("stable", preview.GetProperty("result").GetProperty("routePolicy").GetString());
+    }
+
+    [Fact]
     public async Task PreviewThenPersistAndRemoveOneApp()
     {
         using CliFixture cli = new();

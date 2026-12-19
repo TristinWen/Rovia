@@ -89,7 +89,7 @@ internal static partial class RoviaCli
         });
     }
 
-    private static async Task<AgentReply> AgentConnectAsync(string operation, string directory, string? nodeId, bool dryRun)
+    private static async Task<AgentReply> AgentConnectAsync(string operation, string directory, string? nodeId, bool dryRun, bool stable)
     {
         AgentNode[] nodes = AgentCatalog(directory);
         bool automatic = operation == "connect-auto";
@@ -115,13 +115,14 @@ internal static partial class RoviaCli
         if (dryRun)
             return AgentResult(operation, new
             {
+                routePolicy = automatic ? stable || StableMode ? "stable" : "adaptive" : "manual",
                 dryRun = true, automatic, customRules, nodeId = AgentNodeId(selected?.Id),
                 trafficMode = tun ? "tun" : "system-proxy",
                 changesSystemProxy = !tun && OperatingSystem.IsWindows(), changesRoutes = tun,
                 egressChecked = false
             }, state: "planned");
 
-        await LaunchHostAsync(automatic ? [operation] : [operation, selected!.Id], directory, automatic, quiet: true);
+        await LaunchHostAsync(stable ? [operation, "--stable"] : automatic ? [operation] : [operation, selected!.Id], directory, automatic, quiet: true);
         return store.Read() is { IsRunning: true } state
             ? AgentStatus(operation, state)
             : AgentResult(operation, errorCode: "connection_failed");

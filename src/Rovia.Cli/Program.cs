@@ -36,6 +36,9 @@ internal static partial class RoviaCli
             args.FirstOrDefault()?.Equals("capabilities", StringComparison.OrdinalIgnoreCase) == true)
             return await RunAgentCommandAsync(args);
 
+        if (args.Length > 1 && args[0].ToLowerInvariant() is "status" or "disconnect")
+            return WriteAgentResult(args[0].ToLowerInvariant(), errorCode: "invalid_arguments");
+
         if (args.Length == 0 || args[0] is "help" or "--help" or "-h")
         {
             PrintUsage();
