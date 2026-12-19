@@ -671,6 +671,8 @@ internal static partial class RoviaCli
           rovia capabilities --json
           rovia privacy [--test] --json
           rovia diagnose --target <alias> [--profile <id>] [--stream] --json
+          rovia apps list|set <name.exe> proxy|direct|block|remove <name.exe> [--dry-run] --json
+          rovia guard enable|disable|status <absolute.exe> [--dry-run|--confirm] --json
           rovia sessions --json
           rovia status|disconnect --session <id> [--wait] --json
           rovia run --profile <id|alias|auto> [--dry-run --json] -- <program> [args]

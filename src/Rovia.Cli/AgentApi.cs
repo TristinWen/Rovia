@@ -72,8 +72,8 @@ internal static partial class RoviaCli
     private static object AgentCapabilities() => new
     {
         mcp = new { transport = "stdio", readOnly = true, tools = McpTools.Select(tool => tool.Name).ToArray() },
-        operations = AgentOperations.Concat(["privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
-        dryRun = new[] { "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
+        operations = AgentOperations.Concat(["apps", "guard", "privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
+        dryRun = new[] { "apps", "guard", "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
         wait = new[] { "disconnect" },
         desktopProtocol = RuntimeProtocol.Version,
         modes = new[]
