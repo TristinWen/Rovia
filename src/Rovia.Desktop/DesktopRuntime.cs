@@ -1,0 +1,111 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Rovia.Runtime.Diagnostics;
+using Rovia.Runtime.Runtime;
+
+namespace Rovia.Desktop;
+
+/// <summary>Command output is drained concurrently. Exit status, rather than stderr, indicates failure.</summary>
+internal sealed record CommandResult(int ExitCode, string Output, string Error)
+{
+    public string RequireSuccess()
+    {
+        if (ExitCode != 0)
+            throw new InvalidOperationException(string.IsNullOrWhiteSpace(Error) ? $"Rovia exited with code {ExitCode}." : Error);
+        return Output;
+    }
+
+    public Dictionary<string, string> ProbeResults()
+    {
+        Dictionary<string, string> values = new(StringComparer.Ordinal);
+        foreach (string line in RequireSuccess().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] columns = line.Split('\t');
+            if (columns.Length == 3 && columns[0].Length > 0)
+                values[columns[0]] = columns[2];
+        }
+        return values;
+    }
+}
+
+/// <summary>Separates detached host control, status validation and CLI launching from the window.</summary>
+internal sealed class DesktopRuntime(string directory, string? pipeName = null)
+{
+    private readonly RuntimeStateStore _store = new(Path.Combine(directory, "runtime-state.json"));
+    private readonly RuntimeControlClient _client = new(pipeName ?? $"rovia-{Environment.UserName}");
+
+    public static string DataDirectory => Environment.GetEnvironmentVariable("ROVIA_DATA_DIR")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rovia");
+
+    public async Task<RuntimeState?> StatusAsync(CancellationToken token)
+    {
+        RuntimeState? saved = await Task.Run(_store.Read, token);
+        if (saved is not { IsRunning: true })
+            return saved;
+        RuntimeState live = await _client.SendAsync("status", cancellationToken: token);
+        if (live.ProcessId != saved.ProcessId || live.StartedAt != saved.StartedAt)
+            throw new IOException("The runtime session changed. Refresh to retry.");
+        return live;
+    }
+
+    public Task<IReadOnlyList<RuntimeLiveLogEntry>> LogsAsync(long cursor, CancellationToken token) =>
+        _client.ReadLiveLogsAsync(cursor, cancellationToken: token);
+
+    public Task<RuntimeState> MeasureAsync(CancellationToken token) =>
+        _client.SendAsync("speed-test", TimeSpan.FromSeconds(30), token);
+
+    public async Task DisconnectAsync(CancellationToken token)
+    {
+        RuntimeState response = await _client.SendAsync("disconnect", cancellationToken: token);
+        // The acknowledgement precedes platform restoration. Wait for the host to finish.
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        while (await Task.Run(_store.Read, timeout.Token) is { IsRunning: true } active &&
+               active.ProcessId == response.ProcessId && active.StartedAt == response.StartedAt)
+            await Task.Delay(150, timeout.Token);
+    }
+
+    public async Task ConnectAsync(string? nodeId, string mode, string logLevel, CancellationToken token)
+    {
+        CommandResult check = await RunAsync(token, "runtime-info");
+        RuntimeProtocolInfo? info = JsonSerializer.Deserialize<RuntimeProtocolInfo>(check.RequireSuccess());
+        if (info?.ProtocolVersion != RuntimeProtocol.Version)
+            throw new InvalidOperationException("Desktop and CLI versions differ. Re-publish Rovia.");
+
+        string[] arguments = nodeId is null ? ["connect-auto"] : ["connect", nodeId];
+        ProcessStartInfo start = CreateStartInfo(arguments);
+        start.Environment["ROVIA_MODE"] = mode;
+        start.Environment["ROVIA_LOG_LEVEL"] = logLevel;
+        // The launcher already waits for the detached host and reports any startup error.
+        (await ExecuteAsync(start, token)).RequireSuccess();
+    }
+
+    public Task<CommandResult> RunAsync(CancellationToken token, params string[] arguments) =>
+        ExecuteAsync(CreateStartInfo(arguments), token);
+
+    private ProcessStartInfo CreateStartInfo(string[] arguments)
+    {
+        string packaged = Path.Combine(AppContext.BaseDirectory, "runtime", "rovia.exe");
+        string cli = File.Exists(packaged) ? packaged : Path.Combine(AppContext.BaseDirectory, "rovia.exe");
+        if (!File.Exists(cli))
+            throw new FileNotFoundException("Rovia CLI is missing. Build or reinstall the complete package.");
+        ProcessStartInfo start = new(cli)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true
+        };
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+        start.Environment["ROVIA_DATA_DIR"] = directory;
+        return start;
+    }
+
+    private static async Task<CommandResult> ExecuteAsync(ProcessStartInfo start, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using Process process = Process.Start(start) ?? throw new IOException("Cannot start the Rovia CLI.");
+        Task<string> output = process.StandardOutput.ReadToEndAsync(token);
+        Task<string> error = process.StandardError.ReadToEndAsync(token);
+        await Task.WhenAll(process.WaitForExitAsync(token), output, error);
+        return new(process.ExitCode, (await output).Trim(), (await error).Trim());
+    }
+}
