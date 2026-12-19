@@ -89,8 +89,22 @@ internal static partial class RoviaCli
         });
     }
 
+    private const string TunAdministrationMessage =
+        "Windows TUN requires administrator rights. Run Rovia as administrator or choose system-proxy mode.";
+    private static bool TunModeRequested =>
+        Environment.GetEnvironmentVariable("ROVIA_MODE")?.Equals("tun", StringComparison.OrdinalIgnoreCase) == true;
+
     private static async Task<AgentReply> AgentConnectAsync(string operation, string directory, string? nodeId, bool dryRun, bool stable)
     {
+        bool tun = TunModeRequested;
+        bool requiresAdministrator = tun && OperatingSystem.IsWindows();
+        bool isAdministrator = WindowsPrivileges.IsAdministrator;
+        bool privilegesReady = !requiresAdministrator || isAdministrator;
+        if (!dryRun && !privilegesReady)
+            return AgentResult(operation, errorCode: "access_denied") with
+            {
+                Error = new AgentError("access_denied", TunAdministrationMessage, false)
+            };
         AgentNode[] nodes = AgentCatalog(directory);
         bool automatic = operation == "connect-auto";
         if (nodes.Length == 0)
@@ -108,7 +122,6 @@ internal static partial class RoviaCli
         if (store.Read() is { IsRunning: true })
             return AgentResult(operation, errorCode: "already_connected");
 
-        bool tun = Environment.GetEnvironmentVariable("ROVIA_MODE")?.Equals("tun", StringComparison.OrdinalIgnoreCase) == true;
         bool customRules = File.Exists(Path.Combine(directory, "routing.json")) || new ApplicationRouteStore(directory).Read().Count != 0;
         if ((tun || customRules) && (selected is null ? nodes.All(node => AgentBackend(node) == "xray") : AgentBackend(selected) == "xray"))
             return AgentResult(operation, errorCode: "invalid_configuration");
@@ -118,6 +131,7 @@ internal static partial class RoviaCli
                 routePolicy = automatic ? stable || StableMode ? "stable" : "adaptive" : "manual",
                 dryRun = true, automatic, customRules, nodeId = AgentNodeId(selected?.Id),
                 trafficMode = tun ? "tun" : "system-proxy",
+                requiresAdministrator, isAdministrator, privilegesReady,
                 changesSystemProxy = !tun && OperatingSystem.IsWindows(), changesRoutes = tun,
                 egressChecked = false
             }, state: "planned");

@@ -50,6 +50,10 @@ internal static partial class RoviaCli
 
         try
         {
+            // Guard the text launcher and its detached host before platform recovery or any probes.
+            if (args[0].ToLowerInvariant() is "connect" or "connect-auto" or "host" or "host-auto" &&
+                TunModeRequested && OperatingSystem.IsWindows() && !WindowsPrivileges.IsAdministrator)
+                throw new InvalidOperationException(TunAdministrationMessage);
             string dataDirectory = Environment.GetEnvironmentVariable("ROVIA_DATA_DIR")
                 ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rovia");
             WindowsCredentialProtector protector = new();
