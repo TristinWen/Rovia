@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Rovia.Runtime.Diagnostics;
 
 namespace Rovia.Runtime.Tasks;
 
@@ -168,4 +169,92 @@ public sealed record WorkloadPlan(int Version, WorkloadNeed[] Needs)
             }
         }
     }
+}
+
+/// <summary>Replayable, alias-free evidence for one zero-based plan slot.</summary>
+public sealed record WorkloadSample(int Slot, int? FirstByteMs, int? MaxGapMs, string Status)
+{
+    // Keep arbitrary transport messages out of serialized evidence, including record copies.
+    private readonly string _status = Normalize(Status);
+    public string Status { get => _status; init => _status = Normalize(value); }
+
+    private static string Normalize(string status) => status is "ok" or "sample-limit" or "insufficient" ? status : "service-error";
+}
+
+/// <summary>Pairs a normalized sample with the outcome under the current budgets.</summary>
+public sealed record WorkloadCheck(WorkloadSample Sample, string Verdict);
+
+/// <summary>Converts diagnostics to bounded timing evidence and replays budgets without making any requests.</summary>
+public static class WorkloadEvaluator
+{
+    public static WorkloadSample Sample(int slot, ServiceDiagnosticResult result)
+    {
+        if (slot is < 0 or > 5)
+            throw new ArgumentOutOfRangeException(nameof(slot));
+        ArgumentNullException.ThrowIfNull(result);
+        bool readBody = result.ReadCount > 0 && result.BytesRead >= result.ReadCount;
+        int? first = readBody ? Milliseconds(result.FirstByteMs) : null;
+        int? gap = readBody && result.Stream && result.ReadCount >= 2 ? Milliseconds(result.LargestGapMs) : null;
+
+        string status;
+        if (result.HttpStatus is < 200 or >= 300 || result.Status is not ("ok" or "sample-limit" or "no-content" or "single-read"))
+            status = "service-error";
+        else if (result.HttpStatus is null or 204 or 205 || !result.SampleComplete || result.Status is "single-read" or "no-content" ||
+                 first is null || !ValidTimings(result) || result.Status == "sample-limit" && gap is null)
+            status = "insufficient";
+        else
+            status = result.Status;
+        return new(slot, first, gap, status);
+    }
+
+    /// <summary>Returns one check per requirement. The caller must retain the original target order when editing budgets.</summary>
+    public static WorkloadCheck[] Evaluate(WorkloadPlan plan, IReadOnlyList<WorkloadSample> samples)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(samples);
+        plan.Validate();
+        WorkloadSample?[] indexed = new WorkloadSample?[plan.Needs.Length];
+        foreach (WorkloadSample sample in samples)
+        {
+            if (sample is null || sample.Slot < 0 || sample.Slot >= indexed.Length)
+            {
+                // Evidence from a different slot layout cannot safely be attributed to this plan.
+                Array.Clear(indexed);
+                break;
+            }
+            indexed[sample.Slot] = indexed[sample.Slot] is null ? sample : Missing(sample.Slot);
+        }
+
+        WorkloadCheck[] checks = new WorkloadCheck[indexed.Length];
+        for (int slot = 0; slot < indexed.Length; slot++)
+        {
+            WorkloadSample evidence = indexed[slot] ?? Missing(slot);
+            checks[slot] = new(evidence, Verdict(plan.Needs[slot], evidence));
+        }
+        return checks;
+    }
+
+    private static string Verdict(WorkloadNeed need, WorkloadSample sample)
+    {
+        if (sample.Status == "service-error")
+            return "service-error";
+        if (sample.Status is not ("ok" or "sample-limit") || sample.FirstByteMs is null or < 0 || sample.MaxGapMs is < 0 ||
+            (need.MaxGapMs.HasValue || sample.Status == "sample-limit") && sample.MaxGapMs is null)
+            return "insufficient";
+        if (sample.FirstByteMs > need.FirstByteMs)
+            return "first-byte";
+        return sample.MaxGapMs > need.MaxGapMs ? "stream-gap" : "pass";
+    }
+
+    private static WorkloadSample Missing(int slot) => new(slot, null, null, "insufficient");
+
+    private static int? Milliseconds(double? value) =>
+        value is >= 0 and <= int.MaxValue ? (int)Math.Ceiling(value.Value) : null;
+
+    private static bool ValidTimings(ServiceDiagnosticResult result) =>
+        Milliseconds(result.TotalMs).HasValue &&
+        (!result.ConnectMs.HasValue || Milliseconds(result.ConnectMs).HasValue) &&
+        (!result.HeadersMs.HasValue || Milliseconds(result.HeadersMs).HasValue) &&
+        (!result.LargestGapMs.HasValue || Milliseconds(result.LargestGapMs).HasValue) &&
+        result.FirstByteMs <= result.TotalMs;
 }
