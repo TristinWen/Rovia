@@ -42,10 +42,10 @@ internal static partial class RoviaCli
             if (gate is not null && routing.RoutingRules.Any(r => r.Action == RouteAction.Direct || r.ProcessNames.Count > 0))
                 throw new TaskRouteException("unsupported_policy");
             bool hasPolicy = File.Exists(routingPath) || routing.RoutingRules.Count != 0;
-            IReadOnlyList<ProxyNode> nodes = launch.DryRun
-                ? JsonNodeRepository.ReadRouteMetadata(path)
-                : new JsonNodeRepository(path, new WindowsCredentialProtector()).GetAll();
-            ProxyNode[] candidates = launch.Resolve(nodes, hasPolicy, AgentNodeId);
+            ProxyNode[] Resolve(IReadOnlyList<ProxyNode> nodes) => launch.Resolve(nodes, hasPolicy, AgentNodeId);
+            ProxyNode[] candidates = launch.DryRun
+                ? Resolve(JsonNodeRepository.ReadRouteMetadata(path))
+                : JsonNodeRepository.ReadForLaunch(path, new WindowsCredentialProtector(), Resolve);
             startup.Token.ThrowIfCancellationRequested();
             if (launch.DryRun)
             {

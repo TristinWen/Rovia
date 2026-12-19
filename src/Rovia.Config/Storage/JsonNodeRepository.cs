@@ -16,18 +16,23 @@ public sealed class JsonNodeRepository : INodeRepository
     private readonly Dictionary<string, ProxyNode> _nodes = new(StringComparer.Ordinal);
     private readonly object _sync = new();
 
-    public JsonNodeRepository(string path, ICredentialProtector? protector = null)
+    public JsonNodeRepository(string path, ICredentialProtector? protector = null) : this(path, protector, out _) { }
+
+    private JsonNodeRepository(string path, ICredentialProtector? protector, out IReadOnlyList<ProxyNode> snapshot)
     {
         _path      = Path.GetFullPath(path);
         _protector = protector;
-        if (Load(_path).Any(RequiresMigration))
+        snapshot = Load(_path);
+        if (snapshot.Any(RequiresMigration))
         {
-            // Another process may have updated the file since the initial read.
-            ExecuteWrite(() =>
+            // Re-read under the writer lock. Migration only needs to seal clear fields.
+            string Seal(string value) => protector is null || string.IsNullOrEmpty(value) || protector.IsProtected(value)
+                ? value : protector.Protect(value);
+            snapshot = ExecuteWrite(() =>
             {
-                RefreshFromDisk();
-                Save();
-                return true;
+                var migrated = Load(_path).Select(node => TransformCredentials(NormalizeSource(node), Seal)).ToArray();
+                AtomicJsonFile.Write(_path, migrated, JsonOptions);
+                return migrated;
             });
         }
     }
@@ -104,11 +109,26 @@ public sealed class JsonNodeRepository : INodeRepository
 
     /// <summary>Reads only planning fields without credential decryption or migration writes.</summary>
     public static IReadOnlyList<ProxyNode> ReadRouteMetadata(string path) =>
-        Load(path).Select(node => new ProxyNode
-        {
-            Id = node.Id, Name = node.Name, Protocol = node.Protocol,
-            Transport = node.Transport is null ? null : new TransportOptions(node.Transport.Type)
-        }).ToArray();
+        Load(path).Select(RouteMetadata).ToArray();
+
+    private static ProxyNode RouteMetadata(ProxyNode node) => new()
+    {
+        Id = node.Id, Name = node.Name, Protocol = node.Protocol,
+        Transport = node.Transport is null ? null : new TransportOptions(node.Transport.Type)
+    };
+
+    /// <summary>Resolve profiles against metadata, then decrypt only matches from that same disk snapshot.</summary>
+    public static ProxyNode[] ReadForLaunch(string path, ICredentialProtector protector,
+        Func<IReadOnlyList<ProxyNode>, ProxyNode[]> select)
+    {
+        ArgumentNullException.ThrowIfNull(protector);
+        JsonNodeRepository repository = new(path, protector, out var stored);
+        Dictionary<string, ProxyNode> byId = new(StringComparer.Ordinal);
+        foreach (var node in stored)
+            byId[node.Id] = node;
+        var selected = select(byId.Values.Select(RouteMetadata).ToArray());
+        return selected.Select(node => repository.Unprotect(byId[node.Id])).ToArray();
+    }
 
     private static IReadOnlyList<ProxyNode> Load(string path)
     {

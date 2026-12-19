@@ -25,6 +25,59 @@ public sealed class JsonNodeRepositoryTests
         Assert.Equal("pw", Assert.Single(repository.GetAll()).Credentials.Password);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReadForLaunch_OnlyRevealsSelectedCredentialsFromTheSameSnapshot(bool legacy)
+    {
+        using TemporaryDirectory directory = new();
+        string path = Path.Combine(directory.Path, "nodes.json");
+        ProxyNode selected = new()
+        {
+            Id = "good", Name = "selected", Host = "private.example", Port = 443, Transport = new("xhttp"),
+            Credentials = new(legacy ? "uuid" : "test:dXVpZA==", "test:cHc="),
+            Metadata = new Dictionary<string, string> { ["source"] = "confidential" }
+        };
+        ProxyNode inaccessible = new() { Id = "bad", Credentials = new("test:invalid!") };
+        File.WriteAllText(path, JsonSerializer.Serialize(new[] { inaccessible, selected }));
+        TestProtector protector = new();
+
+        var routes = JsonNodeRepository.ReadForLaunch(path, protector, metadata =>
+        {
+            Assert.Equal(0, protector.DecryptionCount);
+            var match = Assert.Single(metadata, node => node.Name == "selected");
+            Assert.Equal("xhttp", match.Transport?.Type);
+            Assert.Equal(string.Empty, match.Host);
+            Assert.Equal(string.Empty, match.Credentials.Username);
+            Assert.Null(match.Credentials.Password);
+            Assert.Empty(match.Metadata);
+            string migrated = File.ReadAllText(path);
+            Assert.Contains("test:invalid!", migrated);
+            Assert.DoesNotContain("\"uuid\"", migrated);
+            // An external update must not swap credentials after selection.
+            File.WriteAllText(path, "[]");
+            return [match];
+        });
+        var route = Assert.Single(routes);
+        Assert.Equal("private.example", route.Host);
+        Assert.Equal("uuid", route.Credentials.Username);
+        Assert.Equal("pw", route.Credentials.Password);
+        Assert.Equal(2, protector.DecryptionCount);
+        Assert.Equal(legacy ? 1 : 0, protector.ProtectionCount);
+    }
+
+    [Fact]
+    public void ReadForLaunch_RejectsUnusableSelectedCredentials()
+    {
+        using TemporaryDirectory directory = new();
+        string path = Path.Combine(directory.Path, "nodes.json");
+        ProxyNode inaccessible = new() { Id = "bad", Credentials = new("test:invalid!") };
+        File.WriteAllText(path, JsonSerializer.Serialize(new[] { inaccessible }));
+        TestProtector protector = new();
+        Assert.Throws<FormatException>(() => JsonNodeRepository.ReadForLaunch(path, protector, rows => [rows[0]]));
+        Assert.Equal(1, protector.DecryptionCount);
+    }
+
     [Fact]
     public void AddRange_ProtectFailureLeavesNoPartialWriteOrTemporaryFile()
     {
@@ -223,7 +276,12 @@ public sealed class JsonNodeRepositoryTests
                 throw new IOException("Simulated write failure.");
             return IsProtected(value) ? value : "test:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
         }
-        public string Unprotect(string value) => IsProtected(value) ? Encoding.UTF8.GetString(Convert.FromBase64String(value[5..])) : value;
+        public int DecryptionCount { get; private set; }
+        public string Unprotect(string value)
+        {
+            DecryptionCount++;
+            return IsProtected(value) ? Encoding.UTF8.GetString(Convert.FromBase64String(value[5..])) : value;
+        }
         public bool IsProtected(string value) => value.StartsWith("test:", StringComparison.Ordinal);
     }
 }
