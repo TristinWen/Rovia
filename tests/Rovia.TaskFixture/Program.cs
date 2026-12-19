@@ -4,6 +4,23 @@ using System.Net.Sockets;
 using Rovia.Platform.Windows.Security;
 using Rovia.Runtime.Tasks;
 
+// The transport fixture emits only booleans and accepts connections on the loopback interface.
+if (args is ["run", "-c", string path])
+{
+    using var config = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+    var inbound = config.RootElement.GetProperty("inbounds")[0];
+    int port = (inbound.TryGetProperty("listen_port", out var listen) ? listen : inbound.GetProperty("port")).GetInt32();
+    string[] excluded = ["ROVIA_TEST_PRIVATE_CANARY", "OPENAI_API_KEY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
+    bool clean = Environment.GetEnvironmentVariables().Keys.Cast<string>()
+        .All(key => !excluded.Contains(key, StringComparer.OrdinalIgnoreCase));
+    bool closed = Console.IsInputRedirected && Console.OpenStandardInput().ReadByte() == -1;
+    File.WriteAllText("isolation.txt", $"{clean} {closed}");
+    using TcpListener listener = new(IPAddress.Loopback, port);
+    listener.Start();
+    await Task.Delay(TimeSpan.FromSeconds(30));
+    return 0;
+}
+
 // A self-terminating synthetic launcher and descendant. Never reads application data.
 if (args is ["listener"])
 {

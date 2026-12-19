@@ -26,28 +26,12 @@ public sealed class XrayBackend(
         Directory.CreateDirectory(options.WorkingDirectory);
         string configPath = Path.Combine(options.WorkingDirectory, "xray.json");
         await File.WriteAllTextAsync(configPath, configBuilder.Build(node, options), cancellationToken);
-        ProcessStartInfo startInfo = new()
-        {
-            FileName               = options.ExecutablePath,
-            WorkingDirectory       = options.WorkingDirectory,
-            UseShellExecute        = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError  = true,
-            CreateNoWindow         = true
-        };
-        startInfo.ArgumentList.Add("run");
-        startInfo.ArgumentList.Add("-c");
-        startInfo.ArgumentList.Add(configPath);
-        _process = new() { StartInfo = startInfo, EnableRaisingEvents = true };
+        _process = BackendProcess.Prepare(options.ExecutablePath, options.WorkingDirectory, configPath);
         _process.ErrorDataReceived += (_, eventArgs) => Capture("WARN", eventArgs.Data);
         _process.OutputDataReceived += (_, eventArgs) => Capture("INFO", eventArgs.Data);
         try
         {
-            if (!_process.Start())
-                throw new InvalidOperationException("Unable to start Xray.");
-            _processStartedUtcTicks = BackendProcessIdentity.CaptureStartedUtcTicks(_process);
-            _process.BeginErrorReadLine();
-            _process.BeginOutputReadLine();
+            _processStartedUtcTicks = BackendProcess.Start(_process);
             await _readinessProbe.WaitAsync(options.ListenAddress, options.ListenPort,
                 () => _process.HasExited, () => _lastError, "Xray", cancellationToken);
             _nodeId = node.Id;
