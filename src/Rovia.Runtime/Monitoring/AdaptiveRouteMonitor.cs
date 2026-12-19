@@ -13,22 +13,34 @@ public sealed class AdaptiveRouteMonitor(
 {
     public Func<ProxyNode, RouteChangeRecord, CancellationToken, Task>? RouteChangedAsync { get; init; }
 
+    public Func<ProxyNode, bool>? Compatible { get; init; }
+    public Func<CancellationToken, Task<bool>>? VerifyEgressAsync { get; init; }
+    private int _switching;
+    public bool IsSwitching => Volatile.Read(ref _switching) != 0;
+
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
             ProxyNode? previous = engine.CurrentNode;
-            ProxyNode? selected = await engine.SelectBestRouteAsync(cancellationToken);
+            ProxyNode? selected = await engine.SelectBestRouteAsync(cancellationToken, Compatible);
             healthHistory?.Append(engine.GetHealth().Values);
             if (selected is not null && selected.Id != previous?.Id)
             {
-                await engine.ConnectAsync(selected, cancellationToken);
-                string reason = engine.LastSelectionDecision?.Reason
-                    ?? (previous is null ? "Initial selection." : $"Automatic switch from {previous.Id}.");
-                RouteChangeRecord change = new(DateTimeOffset.UtcNow, previous?.Id, selected.Id, reason);
-                if (RouteChangedAsync is not null)
-                    await RouteChangedAsync(selected, change, cancellationToken);
-                history.Append(change);
+                Volatile.Write(ref _switching, 1);
+                try
+                {
+                    VerifiedRouteSwitch transition = new(engine.ConnectAsync, VerifyEgressAsync ?? (_ => Task.FromResult(true)));
+                    ProxyNode active = await transition.ApplyAsync(previous, selected, cancellationToken);
+                    string reason = active.Id != selected.Id
+                        ? "Replacement failed verification. Previous route restored. Existing streams may be interrupted."
+                        : (engine.LastSelectionDecision?.Reason ?? "Automatic switch.") + " Existing streams may be interrupted.";
+                    RouteChangeRecord change = new(DateTimeOffset.UtcNow, previous?.Id, active.Id, reason);
+                    if (RouteChangedAsync is not null)
+                        await RouteChangedAsync(active, change, cancellationToken);
+                    history.Append(change);
+                }
+                finally { Volatile.Write(ref _switching, 0); }
             }
             if (evaluationSignal is null)
                 await Task.Delay(interval, cancellationToken);

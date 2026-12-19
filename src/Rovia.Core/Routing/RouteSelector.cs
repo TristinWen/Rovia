@@ -44,6 +44,8 @@ public sealed class RouteSelector
             return new(Set(best, now), true, $"Emergency switch: {currentId} is {currentHealth.State} with {currentHealth.ConsecutiveFailures} consecutive failures; selected {best.NodeId} ({best.Value:0.0}).");
         if (best.NodeId == current.NodeId)
             return new(current, false, $"Kept {current.NodeId}: it remains highest-ranked at {current.Value:0.0}.");
+        if (policy.PreserveHealthyRoute)
+            return new(current, false, "A stable session defers score-only route changes.");
         if (now - _selectedAt < policy.MinimumRouteLifetime)
             return new(current, false, $"Kept {current.NodeId}: minimum route lifetime of {policy.MinimumRouteLifetime.TotalSeconds:0}s has not elapsed.");
         if (now - _lastSwitchAt < policy.SwitchCooldown)

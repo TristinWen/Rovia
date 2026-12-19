@@ -10,6 +10,20 @@ public sealed class RoutingTests
     private static readonly RoutingPolicy Policy = new() { MinimumRouteLifetime = TimeSpan.Zero, SwitchCooldown = TimeSpan.Zero };
 
     [Fact]
+    public void StableModeHoldsAHealthyRouteButPermitsEmergencyRecovery()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        RoutingPolicy stable = Policy with { PreserveHealthyRoute = true };
+        RouteSelector selector = new();
+        Dictionary<string, NodeHealth> health = new() { ["a"] = Health("a", 100, 1), ["b"] = Health("b", 5, 1) };
+        selector.Select([new("a", 80, "")], health, stable, now);
+        RouteScore[] scores = [new("a", 10, ""), new("b", 99, "")];
+        Assert.Equal("a", selector.Select(scores, health, stable, now.AddHours(1))?.NodeId);
+        health["a"] = Health("a", null, 0, 3, NodeHealthState.Offline);
+        Assert.Equal("b", selector.Select(scores, health, stable, now.AddHours(2))?.NodeId);
+    }
+
+    [Fact]
     public void Score_StableSlowerNodeBeatsUnstableFastNode()
     {
         RouteScorer scorer = new();

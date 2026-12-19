@@ -207,6 +207,8 @@ internal static class RoviaCli
             startInfo.ArgumentList.Add(Assembly.GetEntryAssembly()?.Location
                 ?? throw new InvalidOperationException("Unable to locate the Rovia CLI assembly."));
         startInfo.ArgumentList.Add(automatic ? "host-auto" : "host");
+        if (automatic && args.Contains("--stable"))
+            startInfo.Environment["ROVIA_ROUTE_POLICY"] = "stable";
         if (!automatic)
             startInfo.ArgumentList.Add(args[1]);
         using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start the Rovia background host.");
@@ -309,13 +311,21 @@ internal static class RoviaCli
         using HttpProxyPerformanceProbe performanceProbe = new();
         using CancellationTokenSource exit = new();
         RuntimeSession session = new(new RuntimeStateStore(statePath), trafficMode, () => engine.FailoverState);
-        RuntimeControlServer server = new(pipeName, session.Read, exit.Cancel,
-            token => session.MeasureAsync(performanceProbe, token), liveLogs.Since);
-        RuntimeLifetimeSupervisor supervisor = new(engine.GetStatusAsync, TimeSpan.FromSeconds(2));
         RouteEvaluationSignal evaluationSignal = new();
         AdaptiveRouteMonitor monitor = new(engine, new RouteHistoryStore(historyPath), TimeSpan.FromSeconds(30),
             new HealthHistoryStore(Path.Combine(dataDirectory, "health-history.json")), evaluationSignal)
         {
+            Compatible = candidate =>
+            {
+                try { ProxyBackendRouter.ValidatePolicy(candidate, requestedOptions); return true; }
+                catch (InvalidOperationException) { return false; }
+            },
+            VerifyEgressAsync = async token =>
+            {
+                BackendStatus current = await engine.GetStatusAsync(token);
+                return current.IsRunning && current.LocalEndpoint is not null &&
+                    (await new MultiTargetEgressVerifier(new HttpEgressProbe()).VerifyAsync(current.LocalEndpoint, token)).Success;
+            },
             RouteChangedAsync = async (selected, change, token) =>
             {
                 BackendStatus current = await engine.GetStatusAsync(token);
@@ -324,6 +334,19 @@ internal static class RoviaCli
                 log.Write("Information", "route.changed", $"{change.PreviousNodeId ?? "none"} -> {change.CurrentNodeId}: {change.Reason}");
             }
         };
+
+        RuntimeControlServer server = new(pipeName, () => session.Read() with
+        {
+            Switching = monitor.IsSwitching,
+            RoutePolicy = automatic ? StableMode ? "stable" : "adaptive" : "manual"
+        }, exit.Cancel, token => monitor.IsSwitching
+            ? Task.FromException(new IOException("Route verification pending."))
+            : session.MeasureAsync(performanceProbe, token), liveLogs.Since);
+        RuntimeLifetimeSupervisor supervisor = new(async token =>
+        {
+            BackendStatus current = await engine.GetStatusAsync(token);
+            return monitor.IsSwitching ? current with { IsRunning = true } : current;
+        }, TimeSpan.FromSeconds(2));
 
         ConsoleCancelEventHandler cancel = (_, eventArgs) => { eventArgs.Cancel = true; exit.Cancel(); };
         NetworkAddressChangedEventHandler addressChanged = (_, _) => evaluationSignal.Pulse();
@@ -350,7 +373,10 @@ internal static class RoviaCli
                 workers.Add(monitor.RunAsync(exit.Token));
                 workers.Add(RefreshSubscriptionsPeriodicallyAsync(repository, dataDirectory, log, exit.Token));
             }
-            await server.RunAsync(exit.Token);
+            Task control = server.RunAsync(exit.Token);
+            workers.Add(control);
+            // A terminated worker must not leave the system proxy pointing at a dead backend.
+            await Task.WhenAny(workers);
         }
         finally
         {
@@ -579,22 +605,24 @@ internal static class RoviaCli
         string snapshotPath = Path.Combine(dataDirectory, "system-proxy.json");
         RuntimeStateStore store = new(statePath);
         RuntimeState? stale     = store.Read();
-        if (stale is { IsRunning: false })
+        if (stale is not { IsRunning: true })
         {
             bool backendStopped = RuntimePreflight.StopOrphanedBackend(stale);
             bool proxyRestored  = OperatingSystem.IsWindows() && SystemProxyLease.RestorePending(new WindowsSystemProxySettings(), snapshotPath);
             int configsDeleted  = RuntimePreflight.DeleteGeneratedConfigs(Path.Combine(dataDirectory, "runtime"));
-            if (backendStopped || proxyRestored || configsDeleted > 0)
+            if (stale is not null && (backendStopped || proxyRestored || configsDeleted > 0))
                 store.Write(stale with { UpdatedAt = DateTimeOffset.UtcNow, LastMessage = "Recovered resources left by an interrupted runtime." });
         }
     }
+
+    private static bool StableMode => Environment.GetEnvironmentVariable("ROVIA_ROUTE_POLICY") == "stable";
 
     private static AdaptiveRouteEngine CreateEngine(JsonNodeRepository repository, string dataDirectory, RuntimeLiveLogBuffer? liveLogs = null)
     {
         SingBoxOptions options = CreateOptions(dataDirectory);
         return new(repository, new HealthMonitor(new TcpNodeProbe()), new RouteScorer(), new RouteSelector(),
             new FailoverEngine(), new ProxyBackendRouter(dataDirectory, options, CreateXrayOptions(dataDirectory),
-                liveLogs is null ? null : liveLogs.Add), new RoutingPolicy());
+                liveLogs is null ? null : liveLogs.Add), new RoutingPolicy { PreserveHealthyRoute = StableMode });
     }
 
     private static SingBoxOptions CreateOptions(string dataDirectory, string? singBoxPath = null)
@@ -643,7 +671,7 @@ internal static class RoviaCli
           rovia xhttp-profiles <node-id> [--reveal]
           rovia runtime-info
           rovia connect <node-id>
-          rovia connect-auto
+          rovia connect-auto [--stable]
           rovia status
           rovia disconnect
           rovia speed-test

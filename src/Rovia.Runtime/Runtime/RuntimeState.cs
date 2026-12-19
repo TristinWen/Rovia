@@ -6,6 +6,8 @@ namespace Rovia.Runtime.Runtime;
 public sealed record RuntimeState
 {
     public bool              IsRunning       { get; init; }
+    public bool              Switching       { get; init; }
+    public string?           RoutePolicy     { get; init; }
     public int               ProcessId       { get; init; }
     public int?              BackendProcessId { get; init; }
     public string?           BackendName      { get; init; }

@@ -88,16 +88,21 @@ public sealed class AdaptiveRouteEngine(
     public async Task<IReadOnlyList<RouteScore>> RankAsync(CancellationToken cancellationToken = default) =>
         (await RankNodesAsync(cancellationToken)).Select(route => route.Score).ToArray();
 
-    public async Task<ProxyNode?> SelectBestRouteAsync(CancellationToken cancellationToken = default)
+    public async Task<ProxyNode?> SelectBestRouteAsync(CancellationToken cancellationToken = default,
+        Func<ProxyNode, bool>? compatible = null)
     {
         // The selector is linear. A monitoring tick needs neither a full sort nor a second repository read.
         var (nodes, samples, health) = await ProbeSnapshotAsync(cancellationToken);
         RouteScore[] scores = new RouteScore[nodes.Count];
         for (int index = 0; index < nodes.Count; index++)
             scores[index] = scorer.Score(nodes[index], samples[index], policy);
+        if (compatible is not null)
+            scores = scores.Where((_, i) => compatible(nodes[i])).ToArray();
         LastSelectionDecision = selector.Decide(scores, health, policy, DateTimeOffset.UtcNow);
         RouteScore? selected = LastSelectionDecision.Selected;
-        return selected is null ? null : nodes.FirstOrDefault(node => node.Id == selected.NodeId);
+        if (selected is null) return null;
+        return CurrentNode?.Id.StartsWith(selected.NodeId + "@", StringComparison.Ordinal) == true
+            ? CurrentNode : nodes.FirstOrDefault(node => node.Id == selected.NodeId);
     }
 
     public async Task ConnectAsync(ProxyNode node, CancellationToken cancellationToken = default)
@@ -109,7 +114,7 @@ public sealed class AdaptiveRouteEngine(
         else
             await backend.StartAsync(node, cancellationToken);
         CurrentNode = node;
-        selector.RecordConnection(node.Id, DateTimeOffset.UtcNow);
+        selector.RecordConnection(node.Id.Split('@', 2)[0], DateTimeOffset.UtcNow);
         RouteChanged?.Invoke(this, new(previous, node));
     }
 
