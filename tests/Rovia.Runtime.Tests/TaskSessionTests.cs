@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Text.Json;
 using Rovia.Runtime.Tasks;
 
@@ -81,6 +82,37 @@ public sealed class TaskSessionTests : IDisposable
         TaskRouteException failure = await Assert.ThrowsAsync<TaskRouteException>(() => host.DisposeAsync().AsTask());
         Assert.Equal("cleanup_failed", failure.Code);
         Assert.True(File.Exists(Path.Combine(directory, "session.json")));
+    }
+
+    [Fact]
+    public async Task ControlBindFailure_CancelsSessionAndRemovesUnusableRegistration()
+    {
+        TaskSessionStore store = new(_root.FullName);
+        Directory.CreateDirectory(store.SessionDirectory(_id));
+        using CancellationTokenSource lifetime = new();
+        using NamedPipeServerStream occupied = new($"rovia-task-{_id}", PipeDirection.InOut, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        TaskSessionHost session = new(store, _id, false, lifetime);
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(3));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Task.Delay(Timeout.InfiniteTimeSpan, lifetime.Token).WaitAsync(timeout.Token));
+        TaskRouteException error = await Assert.ThrowsAsync<TaskRouteException>(() => session.DisposeAsync().AsTask());
+        Assert.Equal("session_unavailable", error.Code);
+        Assert.True(lifetime.IsCancellationRequested);
+        Assert.False(timeout.IsCancellationRequested);
+        Assert.Null(store.Find(_id));
+    }
+
+    [Fact]
+    public async Task NormalHostDisposal_DoesNotCancelCompletedChildLifetime()
+    {
+        TaskSessionStore store = new(_root.FullName);
+        Directory.CreateDirectory(store.SessionDirectory(_id));
+        using CancellationTokenSource lifetime = new();
+        TaskSessionHost session = new(store, _id, false, lifetime);
+        await session.DisposeAsync();
+        Assert.False(lifetime.IsCancellationRequested);
+        Assert.Null(store.Find(_id));
     }
 
     [Fact]

@@ -67,6 +67,7 @@ internal static partial class RoviaCli
             try
             {
                 await using TaskSessionHost host = new(sessions, sessionId, routing.DnsPolicy.ProxyRemoteQueries, lifetime);
+                startup.Token.ThrowIfCancellationRequested();
                 Console.Error.WriteLine($"Rovia task {sessionId}, operation {operationId}. {TaskCoverage}");
                 ProxyBackendRouter CreateTaskBackend(int port) => new(dataDirectory,
                     routing with

@@ -29,7 +29,26 @@ public sealed class TaskSessionHost : IAsyncDisposable
                 }
                 finally { lifetime.Cancel(); }
             });
-        _server = control.RunAsync(_control.Token);
+        _server = SuperviseControlAsync(control, lifetime);
+    }
+
+    private async Task SuperviseControlAsync(RuntimeControlServer control, CancellationTokenSource lifetime)
+    {
+        try
+        {
+            await control.RunAsync(_control.Token);
+            if (_control.IsCancellationRequested || lifetime.IsCancellationRequested)
+                return;
+        }
+        catch (OperationCanceledException) when (_control.IsCancellationRequested) { return; }
+        catch (Exception)
+        {
+            // Do not forward pipe errors, which can include local account and endpoint details.
+        }
+
+        // A task without a working local stop channel must not start or continue executing.
+        lifetime.Cancel();
+        throw new TaskRouteException("session_unavailable");
     }
 
     public void ClearBackendConfigs() => _store.ClearBackendConfigs(_current.Id);
