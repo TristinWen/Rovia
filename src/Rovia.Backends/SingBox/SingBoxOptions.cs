@@ -12,6 +12,7 @@ public sealed record SingBoxOptions
     public SingBoxConnectionMode Mode { get; init; } = SingBoxConnectionMode.SystemProxy;
     public string TunStack { get; init; } = "mixed";
     public IReadOnlyList<RoutingRule> RoutingRules { get; init; } = [];
+    public bool HasRoutingFile { get; init; }
     public DnsPolicy DnsPolicy { get; init; } = new();
     public string LogLevel { get; init; } = "info";
 }

@@ -19,6 +19,7 @@ public sealed class ProxyBackendRouter(
 
     public async Task StartAsync(ProxyNode node, CancellationToken cancellationToken = default)
     {
+        ValidatePolicy(node, singBoxOptions);
         _active = await CreateAsync(node, cancellationToken);
         await _active.StartAsync(node, cancellationToken);
     }
@@ -34,6 +35,7 @@ public sealed class ProxyBackendRouter(
 
     public async Task SwitchNodeAsync(ProxyNode node, CancellationToken cancellationToken = default)
     {
+        ValidatePolicy(node, singBoxOptions);
         await StopAsync(cancellationToken);
         await StartAsync(node, cancellationToken);
     }
@@ -43,12 +45,19 @@ public sealed class ProxyBackendRouter(
 
     public async ValueTask DisposeAsync() => await StopAsync();
 
+    public static void ValidatePolicy(ProxyNode node, SingBoxOptions options)
+    {
+        if (node.Transport?.Type.Equals("xhttp", StringComparison.OrdinalIgnoreCase) != true) return;
+        if (options.Mode == SingBoxConnectionMode.Tun)
+            throw new InvalidOperationException("XHTTP requires system-proxy mode.");
+        if (options.RoutingRules.Count != 0 || options.DnsPolicy != new Core.Policies.DnsPolicy() || options.HasRoutingFile)
+            throw new InvalidOperationException("Xray cannot enforce the selected routing and DNS policies. Choose a sing-box route.");
+    }
+
     private async Task<IProxyBackend> CreateAsync(ProxyNode node, CancellationToken cancellationToken)
     {
         if (node.Transport?.Type.Equals("xhttp", StringComparison.OrdinalIgnoreCase) == true)
         {
-            if (singBoxOptions.Mode == SingBoxConnectionMode.Tun)
-                throw new NotSupportedException("VLESS XHTTP currently supports system-proxy mode only. Select system-proxy before connecting.");
             if (xrayOptions.ListenPort != singBoxOptions.ListenPort)
                 throw new InvalidOperationException("Xray and sing-box must expose the same local proxy port.");
             string executable = await new XrayProvisioner().EnsureAsync(dataDirectory, cancellationToken);

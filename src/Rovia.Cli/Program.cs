@@ -72,7 +72,7 @@ internal static class RoviaCli
             };
         }
         catch (Exception exception) when (exception is ProxyLinkParseException or InvalidOperationException or IOException or
-                                          HttpRequestException or TaskCanceledException or TimeoutException or Win32Exception)
+                                          HttpRequestException or TaskCanceledException or TimeoutException or Win32Exception or System.Text.Json.JsonException or ArgumentException or NotSupportedException)
         {
             string message = args[0].ToLowerInvariant() is "import" or "subscription-add" or "check-config" or "xhttp-profiles"
                 ? "Check the supplied input, permissions and local configuration." : exception.Message;
@@ -514,6 +514,7 @@ internal static class RoviaCli
     {
         RequireArguments(args, 2, "check-config requires a node identifier.");
         ProxyNode node = repository.Get(args[1]) ?? throw new InvalidOperationException($"Node '{args[1]}' was not found.");
+        ProxyBackendRouter.ValidatePolicy(node, CreateOptions(dataDirectory));
         string json = node.Transport?.Type.Equals("xhttp", StringComparison.OrdinalIgnoreCase) == true
             ? new XrayConfigBuilder().Build(node, CreateXrayOptions(dataDirectory))
             : new SingBoxConfigBuilder().Build(node, CreateOptions(dataDirectory));
@@ -606,7 +607,8 @@ internal static class RoviaCli
             ListenPort       = int.TryParse(Environment.GetEnvironmentVariable("ROVIA_LISTEN_PORT"), out int port) ? port : 2080,
             Mode             = Environment.GetEnvironmentVariable("ROVIA_MODE")?.Equals("tun", StringComparison.OrdinalIgnoreCase) == true
                 ? SingBoxConnectionMode.Tun : SingBoxConnectionMode.SystemProxy,
-            RoutingRules     = routing.Rules,
+            RoutingRules     = new ApplicationRouteStore(dataDirectory).Merge(routing.Rules),
+            HasRoutingFile   = File.Exists(Path.Combine(dataDirectory, "routing.json")),
             DnsPolicy        = routing.Dns,
             LogLevel         = Environment.GetEnvironmentVariable("ROVIA_LOG_LEVEL") ?? "info",
         };
