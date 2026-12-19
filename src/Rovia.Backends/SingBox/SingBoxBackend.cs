@@ -37,6 +37,9 @@ public sealed class SingBoxBackend(
             await _readinessProbe.WaitAsync(options.ListenAddress, options.ListenPort,
                 () => _process.HasExited, () => _lastError, "sing-box", cancellationToken);
             _config.Remove();
+            if (OperatingSystem.IsWindows() && options.Mode == SingBoxConnectionMode.Tun)
+                await WindowsTunnelReadiness.WaitAsync(() => OperatingSystem.IsWindows() && WindowsTunnelReadiness.IsReady("Rovia"),
+                    () => _process.HasExited, cancellationToken);
             _nodeId = node.Id;
         }
         catch
