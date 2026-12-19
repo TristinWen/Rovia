@@ -96,7 +96,21 @@ public sealed class SingBoxConfigBuilderTests
         ProxyNode node = new() { Protocol = ProxyProtocol.Vless, Host = "example.com", Port = 443, Credentials = new("11111111-1111-1111-1111-111111111111") };
         string json = new SingBoxConfigBuilder().Build(node, new SingBoxOptions { Mode = SingBoxConnectionMode.Tun });
         using JsonDocument document = JsonDocument.Parse(json);
-        Assert.Contains(document.RootElement.GetProperty("inbounds").EnumerateArray(), inbound => inbound.GetProperty("type").GetString() == "tun");
+        var tun = document.RootElement.GetProperty("inbounds")[1];
+        Assert.Equal("tun", tun.GetProperty("type").GetString());
+        Assert.Equal(2, tun.GetProperty("address").GetArrayLength());
+        Assert.Contains(":", tun.GetProperty("address")[1].GetString());
+        Assert.True(tun.GetProperty("strict_route").GetBoolean());
+        var route = document.RootElement.GetProperty("route");
+        Assert.True(route.GetProperty("auto_detect_interface").GetBoolean());
+        var dns = route.GetProperty("rules")[0];
+        Assert.Equal("tun-in", dns.GetProperty("inbound").GetString());
+        Assert.Equal(53, dns.GetProperty("port").GetInt32());
+        Assert.Equal("hijack-dns", dns.GetProperty("action").GetString());
+        using var mixed = JsonDocument.Parse(new SingBoxConfigBuilder().Build(node, new()));
+        var mixedRoute = mixed.RootElement.GetProperty("route");
+        Assert.False(mixedRoute.TryGetProperty("auto_detect_interface", out _));
+        Assert.Empty(mixedRoute.GetProperty("rules").EnumerateArray());
     }
 
     [Fact]

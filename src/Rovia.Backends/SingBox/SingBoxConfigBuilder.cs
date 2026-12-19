@@ -32,7 +32,7 @@ public sealed class SingBoxConfigBuilder
             ["inbounds"] = BuildInbounds(options),
             ["outbounds"] = new JsonArray { outbound, new JsonObject { ["type"] = "direct", ["tag"] = "direct" } },
             ["dns"] = BuildDns(options.DnsPolicy),
-            ["route"] = BuildRoute(options.RoutingRules)
+            ["route"] = BuildRoute(options.RoutingRules, options.Mode == SingBoxConnectionMode.Tun)
         };
         return root.ToJsonString(JsonOptions);
     }
@@ -63,9 +63,14 @@ public sealed class SingBoxConfigBuilder
         };
     }
 
-    private static JsonObject BuildRoute(IReadOnlyList<RoutingRule> rules)
+    private static JsonObject BuildRoute(IReadOnlyList<RoutingRule> rules, bool tun)
     {
         JsonArray mapped = [];
+        if (tun)
+            mapped.Add(new JsonObject
+            {
+                ["inbound"] = "tun-in", ["port"] = 53, ["action"] = "hijack-dns"
+            });
         foreach (RoutingRule rule in rules)
         {
             if (rule.Domains.Count + rule.DomainSuffixes.Count + rule.IpCidrs.Count + rule.ProcessNames.Count == 0)
@@ -84,7 +89,10 @@ public sealed class SingBoxConfigBuilder
             }
             mapped.Add(result);
         }
-        return new() { ["rules"] = mapped, ["final"] = "proxy", ["default_domain_resolver"] = "local" };
+        JsonObject route = new() { ["rules"] = mapped, ["final"] = "proxy", ["default_domain_resolver"] = "local" };
+        // Keep the backend's own outbound connections off its virtual default route.
+        if (tun) route["auto_detect_interface"] = true;
+        return route;
     }
 
     private static void AddArray(JsonObject target, string name, IReadOnlyList<string> values)
@@ -107,7 +115,7 @@ public sealed class SingBoxConfigBuilder
             inbounds.Add(new JsonObject
             {
                 ["type"] = "tun", ["tag"] = "tun-in", ["interface_name"] = "Rovia",
-                ["address"] = new JsonArray("172.19.0.1/30"), ["mtu"] = 9000, ["auto_route"] = true,
+                ["address"] = new JsonArray("172.19.0.1/30", "fd26:524f:5649::1/126"), ["mtu"] = 1500, ["auto_route"] = true,
                 ["strict_route"] = true, ["stack"] = options.TunStack
             });
         return inbounds;
