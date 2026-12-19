@@ -44,7 +44,8 @@ account identifiers and signed URLs out of these files.
 }
 ```
 
-A name contains 1–40 ASCII letters, digits, hyphens or underscores. Choose a
+A name contains 1–40 ASCII letters, digits, hyphens or underscores.
+The CLI reserves the `--` prefix for options. Choose a
 non-sensitive name and public aliases. Use distinct case-sensitive target
 aliases. First byte accepts 1–30000 ms, and the optional maximum gap
 accepts 1–5000 ms. Both are inclusive. The example limits illustrate the

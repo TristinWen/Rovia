@@ -139,9 +139,9 @@ public sealed record WorkloadPlan(int Version, WorkloadNeed[] Needs)
             throw new ArgumentException("Expected a simple workload name of 1–40 letters, digits, hyphens or underscores.");
     }
 
-    private static bool ValidName(string name)
+    public static bool ValidName(string name)
     {
-        if (!Simple(name, 40))
+        if (!Simple(name, 40) || name.StartsWith("--", StringComparison.Ordinal))
             return false;
         string upper = name.ToUpperInvariant();
         return upper is not ("CON" or "PRN" or "AUX" or "NUL") &&

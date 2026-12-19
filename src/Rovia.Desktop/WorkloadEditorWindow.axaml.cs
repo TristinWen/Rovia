@@ -169,15 +169,6 @@ public partial class WorkloadEditorWindow : Window
         _services[^1].Container.BringIntoView();
     }
 
-    private static bool ValidName(string name)
-    {
-        if (name.Length is < 1 or > 40 || !name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
-            return false;
-        string key = name.ToUpperInvariant();
-        return key is not ("CON" or "PRN" or "AUX" or "NUL") &&
-               !(key.Length == 4 && key[..3] is "COM" or "LPT" && key[3] is >= '1' and <= '9');
-    }
-
     private static bool ReadBudget(TextBox control, int maximum, out int value) =>
         int.TryParse(control.Text, NumberStyles.None, CultureInfo.InvariantCulture, out value) &&
         value >= 1 && value <= maximum;
@@ -188,10 +179,10 @@ public partial class WorkloadEditorWindow : Window
         CountText.Text = $"{_services.Count} / {MaxServices}";
         AddButton.IsEnabled = _services.Count < MaxServices && NextAlias() is not null;
         string name = NameInput.Text ?? "";
-        bool invalidName = name.Length > 0 && !ValidName(name);
+        bool invalidName = name.Length > 0 && !WorkloadPlan.ValidName(name);
         NameInput.Classes.Set("invalid", invalidName);
         string? error = invalidName
-            ? Pick("Use a valid, non-reserved workload name.", "请使用有效的清单名称，不能使用系统保留名称。")
+            ? Pick("Avoid reserved names and the -- prefix.", "请避开系统保留名称和 -- 前缀。")
             : null;
         HashSet<string> selected = new(StringComparer.Ordinal);
         List<WorkloadNeed> needs = [];

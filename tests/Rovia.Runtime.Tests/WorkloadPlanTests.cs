@@ -35,6 +35,8 @@ public sealed class WorkloadPlanTests : IDisposable
     [Theory]
     [InlineData("")]
     [InlineData(".hidden")]
+    [InlineData("--")]
+    [InlineData("--active")]
     [InlineData("../outside")]
     [InlineData("drive:stream")]
     [InlineData("NUL")]
