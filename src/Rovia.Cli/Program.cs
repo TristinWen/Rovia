@@ -298,73 +298,73 @@ internal static class RoviaCli
         string historyPath  = Path.Combine(dataDirectory, "route-history.json");
         string snapshotPath = Path.Combine(dataDirectory, "system-proxy.json");
         string pipeName     = $"rovia-{Environment.UserName}";
-        DateTimeOffset startedAt = DateTimeOffset.UtcNow;
-        ProxyPerformance? performance = null;
-        string runtimeMessage = $"{verification.Message} Fastest response: {egress.Target.Host} in {egress.Duration.TotalMilliseconds:0} ms.";
+        string trafficMode = requestedOptions.Mode == SingBoxConnectionMode.Tun ? "tun" : "system-proxy";
+        string connected   = $"{verification.Message} Fastest response: {egress.Target.Host} in {egress.Duration.TotalMilliseconds:0} ms.";
+        string? backendExit = null;
         using HttpProxyPerformanceProbe performanceProbe = new();
-        RuntimeStateStore stateStore = new(statePath);
         using CancellationTokenSource exit = new();
-        Console.CancelKeyPress += (_, eventArgs) => { eventArgs.Cancel = true; exit.Cancel(); };
-        RuntimeState State() => new()
-        {
-            IsRunning = !exit.IsCancellationRequested, ProcessId = Environment.ProcessId, BackendProcessId = status.ProcessId,
-            BackendName = status.BackendName, NodeId = engine.CurrentNode?.Id,
-            NodeName = engine.CurrentNode is null ? null : DisplayName(engine.CurrentNode), LocalEndpoint = status.LocalEndpoint?.ToString(),
-            FailoverState = engine.FailoverState, StartedAt = startedAt, UpdatedAt = DateTimeOffset.UtcNow,
-            LastMessage = performance?.Message ?? runtimeMessage,
-            ProxyLatencyMs = performance?.LatencyMs, DownloadMbps = performance?.DownloadMbps, PerformanceAt = performance?.MeasuredAt
-        };
-        engine.RouteChanged += async (_, eventArgs) =>
-        {
-            status = await engine.GetStatusAsync();
-            if (engine.LastSelectionDecision?.Reason is not { } reason)
-                return;
-            runtimeMessage = reason;
-            stateStore.Write(State());
-            log.Write("Information", "route.changed", $"{eventArgs.Previous?.Id ?? "none"} -> {eventArgs.Current.Id}: {reason}");
-        };
-        stateStore.Write(State());
-        async Task MeasurePerformance(CancellationToken token)
-        {
-            performance = await performanceProbe.MeasureAsync(status.LocalEndpoint!, token);
-            stateStore.Write(State());
-        }
-        RuntimeControlServer server = new(pipeName, State, exit.Cancel, MeasurePerformance, liveLogs.Since);
-        Task serverTask             = server.RunAsync(exit.Token);
+        RuntimeSession session = new(new RuntimeStateStore(statePath), trafficMode, () => engine.FailoverState);
+        RuntimeControlServer server = new(pipeName, session.Read, exit.Cancel,
+            token => session.MeasureAsync(performanceProbe, token), liveLogs.Since);
+        RuntimeLifetimeSupervisor supervisor = new(engine.GetStatusAsync, TimeSpan.FromSeconds(2));
         RouteEvaluationSignal evaluationSignal = new();
         AdaptiveRouteMonitor monitor = new(engine, new RouteHistoryStore(historyPath), TimeSpan.FromSeconds(30),
-            new HealthHistoryStore(Path.Combine(dataDirectory, "health-history.json")), evaluationSignal);
-        Task monitorTask             = automatic ? monitor.RunAsync(exit.Token) : Task.CompletedTask;
-        Task subscriptionTask        = automatic ? RefreshSubscriptionsPeriodicallyAsync(repository, dataDirectory, log, exit.Token) : Task.CompletedTask;
-        RuntimeLifetimeSupervisor supervisor = new(engine.GetStatusAsync, TimeSpan.FromSeconds(2));
-        Task supervisorTask = supervisor.RunAsync(message =>
+            new HealthHistoryStore(Path.Combine(dataDirectory, "health-history.json")), evaluationSignal)
         {
-            runtimeMessage = message;
-            stateStore.Write(State());
-            log.Write("Error", "runtime.backend-exited", message);
-            exit.Cancel();
-        }, exit.Token);
-        SingBoxOptions activeOptions = CreateOptions(dataDirectory);
-        IDisposable? proxyLease      = OperatingSystem.IsWindows() && activeOptions.Mode == SingBoxConnectionMode.SystemProxy
-            ? SystemProxyLease.Activate(new WindowsSystemProxySettings(), snapshotPath, $"127.0.0.1:{activeOptions.ListenPort}")
-            : null;
-        log.Write("Information", "runtime.connected", $"Connected node {node.Id} on local port {activeOptions.ListenPort}.");
+            RouteChangedAsync = async (change, token) =>
+            {
+                BackendStatus current = await engine.GetStatusAsync(token);
+                token.ThrowIfCancellationRequested();
+                session.PublishRoute(engine.CurrentNode!, current, change.Reason);
+                log.Write("Information", "route.changed", $"{change.PreviousNodeId ?? "none"} -> {change.CurrentNodeId}: {change.Reason}");
+            }
+        };
+
+        ConsoleCancelEventHandler cancel = (_, eventArgs) => { eventArgs.Cancel = true; exit.Cancel(); };
         NetworkAddressChangedEventHandler addressChanged = (_, _) => evaluationSignal.Pulse();
         NetworkAvailabilityChangedEventHandler availabilityChanged = (_, _) => evaluationSignal.Pulse();
-        NetworkChange.NetworkAddressChanged  += addressChanged;
-        NetworkChange.NetworkAvailabilityChanged += availabilityChanged;
-        try { await Task.Delay(Timeout.InfiniteTimeSpan, exit.Token); }
-        catch (OperationCanceledException) { }
+        List<Task> workers = [];
+        Console.CancelKeyPress += cancel;
+        try
+        {
+            using IDisposable? proxyLease = OperatingSystem.IsWindows() && requestedOptions.Mode == SingBoxConnectionMode.SystemProxy
+                ? SystemProxyLease.Activate(new WindowsSystemProxySettings(), snapshotPath, $"127.0.0.1:{requestedOptions.ListenPort}")
+                : null;
+            session.PublishRoute(node, status, connected);
+            log.Write("Information", "runtime.connected", $"Connected node {node.Id} on local port {requestedOptions.ListenPort}.");
+            workers.Add(supervisor.RunAsync(message =>
+            {
+                backendExit = message;
+                exit.Cancel();
+                log.Write("Error", "runtime.backend-exited", message);
+            }, exit.Token));
+            if (automatic)
+            {
+                NetworkChange.NetworkAddressChanged += addressChanged;
+                NetworkChange.NetworkAvailabilityChanged += availabilityChanged;
+                workers.Add(monitor.RunAsync(exit.Token));
+                workers.Add(RefreshSubscriptionsPeriodicallyAsync(repository, dataDirectory, log, exit.Token));
+            }
+            await server.RunAsync(exit.Token);
+        }
         finally
         {
-            NetworkChange.NetworkAddressChanged  -= addressChanged;
-            NetworkChange.NetworkAvailabilityChanged -= availabilityChanged;
+            Console.CancelKeyPress -= cancel;
+            if (automatic)
+            {
+                NetworkChange.NetworkAddressChanged -= addressChanged;
+                NetworkChange.NetworkAvailabilityChanged -= availabilityChanged;
+            }
+            exit.Cancel();
+            try { await Task.WhenAll(workers); }
+            catch (OperationCanceledException) when (exit.IsCancellationRequested) { }
+            finally
+            {
+                await engine.DisconnectAsync();
+                session.Stop(backendExit ?? "Disconnected cleanly.");
+                log.Write("Information", "runtime.disconnected", "Disconnected and restored platform settings.");
+            }
         }
-        proxyLease?.Dispose();
-        await engine.DisconnectAsync();
-        stateStore.Write(State() with { IsRunning = false, LastMessage = "Disconnected cleanly." });
-        log.Write("Information", "runtime.disconnected", "Disconnected cleanly and restored platform settings.");
-        try { await Task.WhenAll(serverTask, monitorTask, subscriptionTask, supervisorTask); } catch (OperationCanceledException) { }
         return 0;
     }
 

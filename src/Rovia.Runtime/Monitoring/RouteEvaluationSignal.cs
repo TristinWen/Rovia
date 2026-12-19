@@ -1,30 +1,21 @@
-using System.Threading.Channels;
-
 namespace Rovia.Runtime.Monitoring;
 
 /// <summary>Coalesces external events that require immediate route re-evaluation.</summary>
 public sealed class RouteEvaluationSignal
 {
-    private readonly Channel<bool> _events = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
-    {
-        FullMode = BoundedChannelFullMode.DropWrite,
-        SingleReader = true,
-        SingleWriter = false
-    });
+    private readonly SemaphoreSlim _pending = new(0, 1);
 
-    public void Pulse() => _events.Writer.TryWrite(true);
-
-    public async Task WaitAsync(TimeSpan maximumDelay, CancellationToken cancellationToken = default)
+    public void Pulse()
     {
-        using CancellationTokenSource delayCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task delay = Task.Delay(maximumDelay, delayCancellation.Token);
-        Task<bool> signal = _events.Reader.WaitToReadAsync(cancellationToken).AsTask();
-        Task completed = await Task.WhenAny(delay, signal);
-        if (completed == signal && await signal)
+        // Serialize concurrent address and availability notifications into one pending evaluation.
+        lock (_pending)
         {
-            _events.Reader.TryRead(out _);
-            delayCancellation.Cancel();
+            if (_pending.CurrentCount == 0)
+                _pending.Release();
         }
-        await completed;
     }
+
+    // A timed wait removes itself on expiry, so idle periods never accumulate abandoned readers.
+    public Task WaitAsync(TimeSpan maximumDelay, CancellationToken cancellationToken = default) =>
+        _pending.WaitAsync(maximumDelay, cancellationToken);
 }

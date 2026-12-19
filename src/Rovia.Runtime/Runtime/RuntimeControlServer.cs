@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Text;
 using System.Text.Json;
 using Rovia.Runtime.Diagnostics;
 
@@ -12,33 +13,90 @@ public sealed class RuntimeControlServer(
     Func<CancellationToken, Task>? speedTestRequested = null,
     Func<long, IReadOnlyList<RuntimeLiveLogEntry>>? liveLogProvider = null)
 {
+    // Reserve capacity for status, logs and disconnect while a measurement occupies one pipe.
+    private const int ListenerCount = 4;
+    private static readonly TimeSpan IoTimeout = TimeSpan.FromSeconds(3);
+    private int _measuring;
+
     public async Task RunAsync(CancellationToken cancellationToken = default)
+    {
+        using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        int stopping = 0;
+        void RequestStop()
+        {
+            if (Interlocked.Exchange(ref stopping, 1) != 0)
+                return;
+            lifetime.Cancel();
+            stopRequested();
+        }
+
+        await Task.WhenAll(Enumerable.Range(0, ListenerCount).Select(_ => ListenAsync(RequestStop, lifetime.Token)));
+    }
+
+    private async Task ListenAsync(Action requestStop, CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
-            await using NamedPipeServerStream pipe = new(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-            try { await pipe.WaitForConnectionAsync(cancellationToken); }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
-            using StreamReader reader = new(pipe, leaveOpen: true);
-            await using StreamWriter writer = new(pipe, leaveOpen: true) { AutoFlush = true };
-            string command = (await reader.ReadLineAsync(cancellationToken) ?? string.Empty).Trim().ToLowerInvariant();
-            if (command.StartsWith("live-logs ", StringComparison.Ordinal) && liveLogProvider is not null)
+            await using NamedPipeServerStream pipe = new(pipeName, PipeDirection.InOut, ListenerCount,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            try
             {
-                long.TryParse(command[10..], out long sequence);
-                await writer.WriteLineAsync(JsonSerializer.Serialize(liveLogProvider(sequence)).AsMemory(), cancellationToken);
-                continue;
+                await pipe.WaitForConnectionAsync(cancellationToken);
+                using CancellationTokenSource io = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                io.CancelAfter(IoTimeout);
+                using StreamReader reader = new(pipe, leaveOpen: true);
+                string? line = await reader.ReadLineAsync(io.Token);
+                if (line is null)
+                    continue;
+                io.CancelAfter(Timeout.InfiniteTimeSpan);
+
+                string command = line.Trim().ToLowerInvariant();
+                string response = await RespondAsync(command, cancellationToken);
+                io.CancelAfter(IoTimeout);
+                await pipe.WriteAsync(Encoding.UTF8.GetBytes(response + "\n"), io.Token);
+                if (command == "disconnect")
+                    requestStop();
             }
-            if (command == "speed-test" && speedTestRequested is not null)
-                await speedTestRequested(cancellationToken);
-            RuntimeState state = command is "status" or "disconnect" or "speed-test"
-                ? stateProvider()
-                : stateProvider() with { LastMessage = $"Unknown runtime command '{command}'." };
-            await writer.WriteLineAsync(JsonSerializer.Serialize(state).AsMemory(), cancellationToken);
-            if (command == "disconnect")
-            {
-                stopRequested();
-                break;
-            }
+            catch (IOException) { /* A closed client must not stop the other listeners. */ }
+            catch (OperationCanceledException) { /* Client I/O deadline or host shutdown. */ }
         }
+    }
+
+    private async Task<string> RespondAsync(string command, CancellationToken cancellationToken)
+    {
+        if (command.StartsWith("live-logs ", StringComparison.Ordinal) && liveLogProvider is not null)
+        {
+            long.TryParse(command[10..], out long sequence);
+            return JsonSerializer.Serialize(liveLogProvider(sequence));
+        }
+
+        RuntimeState state = command switch
+        {
+            "speed-test" when speedTestRequested is not null => await MeasureAsync(cancellationToken),
+            "status" or "disconnect" or "speed-test" => stateProvider(),
+            _ => stateProvider() with { LastMessage = "Unknown runtime command." }
+        };
+        return JsonSerializer.Serialize(state);
+    }
+
+    private async Task<RuntimeState> MeasureAsync(CancellationToken cancellationToken)
+    {
+        RuntimeState Unavailable(string message) => stateProvider() with
+        {
+            LastMessage = message, ProxyLatencyMs = null, DownloadMbps = null, PerformanceAt = null
+        };
+
+        if (Interlocked.Exchange(ref _measuring, 1) != 0)
+            return Unavailable("A speed test is already in progress.");
+        try
+        {
+            await speedTestRequested!(cancellationToken);
+            return stateProvider();
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException or TimeoutException)
+        {
+            return Unavailable("Speed test failed.");
+        }
+        finally { Volatile.Write(ref _measuring, 0); }
     }
 }

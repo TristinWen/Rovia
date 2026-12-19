@@ -11,6 +11,8 @@ public sealed class AdaptiveRouteMonitor(
     HealthHistoryStore? healthHistory = null,
     RouteEvaluationSignal? evaluationSignal = null)
 {
+    public Func<RouteChangeRecord, CancellationToken, Task>? RouteChangedAsync { get; init; }
+
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
         while (!cancellationToken.IsCancellationRequested)
@@ -23,7 +25,10 @@ public sealed class AdaptiveRouteMonitor(
                 await engine.ConnectAsync(selected, cancellationToken);
                 string reason = engine.LastSelectionDecision?.Reason
                     ?? (previous is null ? "Initial selection." : $"Automatic switch from {previous.Id}.");
-                history.Append(new(DateTimeOffset.UtcNow, previous?.Id, selected.Id, reason));
+                RouteChangeRecord change = new(DateTimeOffset.UtcNow, previous?.Id, selected.Id, reason);
+                if (RouteChangedAsync is not null)
+                    await RouteChangedAsync(change, cancellationToken);
+                history.Append(change);
             }
             if (evaluationSignal is null)
                 await Task.Delay(interval, cancellationToken);
