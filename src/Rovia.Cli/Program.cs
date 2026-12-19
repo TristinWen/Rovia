@@ -74,7 +74,9 @@ internal static class RoviaCli
         catch (Exception exception) when (exception is ProxyLinkParseException or InvalidOperationException or IOException or
                                           HttpRequestException or TaskCanceledException or TimeoutException or Win32Exception)
         {
-            Console.Error.WriteLine($"error: {exception.Message}");
+            string message = args[0].ToLowerInvariant() is "import" or "subscription-add" or "check-config" or "xhttp-profiles"
+                ? "Check the supplied input, permissions and local configuration." : exception.Message;
+            Console.Error.WriteLine($"error: {message}");
             return 2;
         }
     }
@@ -82,9 +84,9 @@ internal static class RoviaCli
     private static int Import(string[] args, JsonNodeRepository repository)
     {
         RequireArguments(args, 2, "import requires a VLESS, Trojan, VMess or Shadowsocks share link.");
-        ProxyNode node = ProxyLinkParsers.Parse(args[1]);
+        ProxyNode node = ProxyLinkParsers.Parse(ReadSecret(args[1]));
         repository.Add(node);
-        Console.WriteLine($"imported {node.Id} {DisplayName(node)}");
+        Console.WriteLine($"imported {node.Id}");
         return 0;
     }
 
@@ -110,7 +112,7 @@ internal static class RoviaCli
         JsonSubscriptionStore subscriptions)
     {
         RequireArguments(args, 3, "subscription-add requires a name and an HTTP(S) URL.");
-        if (!Uri.TryCreate(args[2], UriKind.Absolute, out Uri? source) || source.Scheme is not ("http" or "https"))
+        if (!Uri.TryCreate(ReadSecret(args[2]), UriKind.Absolute, out Uri? source) || source.Scheme is not ("http" or "https"))
             throw new InvalidOperationException("Subscription URL must use HTTP or HTTPS.");
         SubscriptionDefinition definition = new()
         {
@@ -515,7 +517,7 @@ internal static class RoviaCli
         string json = node.Transport?.Type.Equals("xhttp", StringComparison.OrdinalIgnoreCase) == true
             ? new XrayConfigBuilder().Build(node, CreateXrayOptions(dataDirectory))
             : new SingBoxConfigBuilder().Build(node, CreateOptions(dataDirectory));
-        Console.WriteLine(json);
+        Console.WriteLine(AllowSecretOutput(args) ? json : "Configuration generated successfully. Secrets withheld.");
         return 0;
     }
 
@@ -523,9 +525,35 @@ internal static class RoviaCli
     {
         RequireArguments(args, 2, "xhttp-profiles requires a node identifier.");
         ProxyNode node = repository.Get(args[1]) ?? throw new InvalidOperationException($"Node '{args[1]}' was not found.");
+        bool reveal = AllowSecretOutput(args);
         foreach ((string name, string link) in new XhttpProfileGenerator().Generate(node))
-            Console.WriteLine($"{name}: {link}");
+            Console.WriteLine(reveal ? $"{name}: {link}" : name);
         return 0;
+    }
+
+    private static bool AllowSecretOutput(string[] args)
+    {
+        if (args.Length == 2) return false;
+        if (args is not [_, _, "--reveal"] || Console.IsOutputRedirected || Console.IsInputRedirected)
+            throw new InvalidOperationException("Secret export requires an interactive terminal.");
+        Console.Error.Write("Display sensitive credentials on this terminal? [y/N] ");
+        return Console.ReadKey(intercept: true).Key == ConsoleKey.Y;
+    }
+
+    private static string ReadSecret(string argument)
+    {
+        if (argument != "--stdin") return argument;
+        if (!Console.IsInputRedirected)
+            throw new InvalidOperationException("Pipe a single line to standard input or use the masked Desktop dialog.");
+        System.Text.StringBuilder value = new();
+        while (value.Length <= 65_536)
+        {
+            int next = Console.In.Read();
+            if (next is -1 or '\r' or '\n')
+                return value.ToString().Trim();
+            value.Append((char)next);
+        }
+        throw new InvalidOperationException("Input exceeds 64 KiB.");
     }
 
     private static int ShowRuntimeInfo()
@@ -600,17 +628,17 @@ internal static class RoviaCli
 
     private static void PrintUsage() => Console.WriteLine("""
         Rovia CLI
-          rovia import <share-link>  (VLESS, Trojan, VMess, Shadowsocks)
+          rovia import --stdin | <share-link>  (VLESS, Trojan, VMess, Shadowsocks)
           rovia list
           rovia remove <node-id>
-          rovia subscription-add <name> <url>
+          rovia subscription-add <name> --stdin | <url>
           rovia subscription-list
           rovia subscription-refresh [subscription-id]
           rovia subscription-remove <subscription-id>
           rovia probe
           rovia rank
-          rovia check-config <node-id>
-          rovia xhttp-profiles <node-id>
+          rovia check-config <node-id> [--reveal]
+          rovia xhttp-profiles <node-id> [--reveal]
           rovia runtime-info
           rovia connect <node-id>
           rovia connect-auto
