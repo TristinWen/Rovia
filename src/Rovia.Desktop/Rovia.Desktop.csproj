@@ -49,5 +49,11 @@
     <MSBuild Projects="..\Rovia.Cli\Rovia.Cli.csproj"
              Targets="Publish"
              Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishDir=$(PublishDir)runtime\" />
+    <!-- Keep the top-level CLI apphost usable alongside the Desktop executable. -->
+    <ItemGroup>
+      <PublishedCli Include="$(PublishDir)runtime\rovia.dll;$(PublishDir)runtime\rovia.deps.json;$(PublishDir)runtime\rovia.runtimeconfig.json" />
+      <PublishedCli Include="$(PublishDir)runtime\rovia.exe" Condition="Exists('$(PublishDir)runtime\rovia.exe')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PublishedCli)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
   </Target>
 </Project>
