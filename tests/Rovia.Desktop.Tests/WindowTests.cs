@@ -127,6 +127,43 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task CodexExampleAndPreflightShareTheSameProxyAndReceiptOptions()
+    {
+        CultureInfo.CurrentUICulture = new("zh-CN");
+        string directory = _directory.FullName;
+        new WorkloadPlan(1, [new("model", 900)]).Save(directory, "coding");
+        File.WriteAllText(Path.Combine(directory, "service-targets.json"),
+            """{"targets":{"model":"https://model.example.org/"}}""");
+        List<string[]> calls = [];
+        WorkloadWindow window = new(directory, (_, args) =>
+        {
+            calls.Add(args);
+            return Task.FromResult(new CommandResult(2,
+                """{"schemaVersion":1,"operation":"preflight","state":"error","error":{"code":"system_proxy_mismatch"},"result":{"trials":[]}}""", ""));
+        }) { Width = 740, Height = 625 };
+        try
+        {
+            window.Show();
+            window.ActiveProxy.IsChecked = true;
+            Assert.True(window.CopyExample.IsEnabled);
+            Assert.Equal("rovia run --active --workload coding -- codex.exe", window.Example.Text);
+            window.Keep.IsChecked = false;
+            Assert.Equal("rovia run --active --workload coding --no-receipt -- codex.exe", window.Example.Text);
+            Assert.Empty(calls);
+            await window.MeasureAsync();
+            Assert.Equal(new[] { "preflight", "--active", "--workload", "coding", "--json", "--no-receipt" }, Assert.Single(calls));
+            Assert.Contains("系统代理", window.Details.Text);
+            Capture(window, "readiness-codex");
+            window.ActiveProxy.IsChecked = false;
+            Assert.Contains("--profile auto", window.Example.Text);
+            Assert.DoesNotContain("Codex", window.Example.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("系统代理", window.Details.Text);
+            Assert.Single(calls);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void ReadinessShowsActionableEmptyStateWithoutStartingTheCli()
     {
         CultureInfo.CurrentUICulture = new("en-US");
@@ -138,6 +175,8 @@ public sealed class WindowTests : IDisposable
             Assert.False(window.Replay.IsEnabled);
             Assert.Contains("service targets", window.Headline.Text);
             Capture(window, "ready-empty");
+            window.ActiveProxy.IsChecked = true;
+            Assert.False(window.CopyExample.IsEnabled);
         }
         finally { window.Close(); }
     }

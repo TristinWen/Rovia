@@ -4,12 +4,11 @@
         WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
   <Grid>
   <Grid x:Name="Controls" RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="24,20" RowSpacing="14">
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-      <StackPanel Spacing="6">
-        <TextBlock Classes="title" Text="{x:Static local:Labels.Readiness}" FontSize="23"/>
-        <TextBlock Classes="subtle" Text="{x:Static local:Labels.ReadinessHint}" TextWrapping="Wrap"/>
-      </StackPanel>
-      <Button Grid.Column="1" VerticalAlignment="Top" Click="TargetsClicked" Content="{x:Static local:Labels.TargetSettings}"/>
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="16" RowDefinitions="Auto,Auto" RowSpacing="4">
+      <TextBlock Classes="title" Text="{x:Static local:Labels.Readiness}" FontSize="23"/>
+      <CheckBox Grid.Column="1" x:Name="ActiveProxy" Content="{x:Static local:Labels.UseActiveProxy}" VerticalAlignment="Center"/>
+      <Button Grid.Column="2" Click="TargetsClicked" Content="{x:Static local:Labels.TargetSettings}"/>
+      <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Classes="subtle" Text="{x:Static local:Labels.ReadinessHint}" TextWrapping="Wrap"/>
     </Grid>
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="9">
       <ComboBox x:Name="Plans" HorizontalAlignment="Stretch" VerticalAlignment="Center"
@@ -70,16 +69,22 @@
       </Grid>
     </Grid>
     <Border Grid.Row="4" Background="#102538" CornerRadius="12" Padding="14,10">
-      <StackPanel Spacing="5">
-        <TextBlock Text="{x:Static local:Labels.NewEvidence}" Foreground="#9CCBDD" FontSize="12" TextWrapping="Wrap"/>
-        <SelectableTextBlock x:Name="Example" FontFamily="Consolas" Foreground="#81E6FF" TextWrapping="Wrap"/>
-      </StackPanel>
+      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="5">
+        <StackPanel Spacing="5" VerticalAlignment="Center">
+          <TextBlock Text="{x:Static local:Labels.NewEvidence}" Foreground="#9CCBDD" FontSize="12" TextWrapping="Wrap"/>
+          <SelectableTextBlock x:Name="Example" FontFamily="Consolas" Foreground="#81E6FF" TextWrapping="Wrap"/>
+        </StackPanel>
+        <Button Grid.Column="1" x:Name="CopyExample" IsVisible="{Binding IsChecked, ElementName=ActiveProxy}"
+                VerticalAlignment="Center" Click="CopyClicked" Content="{x:Static local:Labels.CopyCommand}"/>
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" IsVisible="{Binding IsChecked, ElementName=ActiveProxy}"
+                   Text="{x:Static local:Labels.ActiveScope}" Foreground="#FFC082" FontSize="13" TextWrapping="Wrap"/>
+      </Grid>
     </Border>
   </Grid>
   <Border x:Name="Waiting" IsVisible="False" Background="#9909111D">
     <Border Classes="panel" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
       <StackPanel Spacing="14" Width="320">
-        <TextBlock Text="{x:Static local:Labels.MeasuringWorkload}" TextWrapping="Wrap" FontSize="16"/>
+        <TextBlock x:Name="Measuring" Text="{x:Static local:Labels.MeasuringWorkload}" TextWrapping="Wrap" FontSize="16"/>
         <ProgressBar IsIndeterminate="True" Height="4" Foreground="#69DFFF"/>
         <Button x:Name="CancelCheck" Content="{x:Static local:Labels.Cancel}" Click="CancelClicked" HorizontalAlignment="Right"/>
       </StackPanel>

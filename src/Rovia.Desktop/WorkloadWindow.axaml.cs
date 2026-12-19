@@ -32,6 +32,7 @@ public partial class WorkloadWindow : Window
         _run = run ?? new DesktopRuntime(directory).RunAsync;
         InitializeComponent();
         Plans.SelectionChanged += (_, _) => SelectPlan();
+        ActiveProxy.IsCheckedChanged += (_, _) => SelectPlan();
         Trials.SelectionChanged += (_, _) => DisplayTrial();
         Receipts.SelectionChanged += (_, _) => ShowReceipt(false);
         Keep.IsCheckedChanged += (_, _) => ExampleText();
@@ -51,10 +52,29 @@ public partial class WorkloadWindow : Window
         catch { SetEmpty(Pick("Review local workload files.", "请检查本地任务清单文件。")); }
     }
 
+    private bool Shared => ActiveProxy.IsChecked == true;
+    private string[] RouteOptions => Shared ? ["--active"] : ["--profile", "auto"];
+
     private void ExampleText()
     {
         var opt = Keep.IsChecked == true ? "" : " --no-receipt";
-        Example.Text = $"rovia run --profile auto --workload {Plans.SelectedItem as string ?? "<name>"}{opt} -- <program>";
+        var program = Shared ? "codex.exe" : "<program>";
+        TestRoutes.Content = Shared ? MeasureActive : MeasureNow;
+        CopyExample.Content = CopyCommand;
+        CopyExample.IsEnabled = Shared && _plan is not null;
+        Example.Text = $"rovia run {string.Join(' ', RouteOptions)} --workload {Plans.SelectedItem as string ?? "<name>"}{opt} -- {program}";
+    }
+
+    private async void CopyClicked(object? sender, RoutedEventArgs args)
+    {
+        if (!CopyExample.IsEnabled || Example.Text is not { } command) return;
+        try
+        {
+            if (Clipboard is null) throw new InvalidOperationException();
+            await Clipboard.SetTextAsync(command);
+            if (command == Example.Text) CopyExample.Content = Pick("Copied", "已复制");
+        }
+        catch { CopyExample.Content = Pick("Select to copy", "请选中后复制"); }
     }
 
     private void SetEmpty(string message)
@@ -96,6 +116,7 @@ public partial class WorkloadWindow : Window
         try
         {
             (_plan, _targetKey) = Resolve(name);
+            ExampleText();
             TestRoutes.IsEnabled = Headings.IsVisible = true;
             GettingStarted.IsVisible = false;
             SetHeadline(Pick("Ready to test", "待验收"));
@@ -222,9 +243,13 @@ public partial class WorkloadWindow : Window
 
     private async void MeasureClicked(object? sender, RoutedEventArgs args)
     {
-        if (await ConfirmationDialog.ShowAsync(this, MeasureNow,
-            Pick("Check egress and send public GET requests to each saved target on up to three candidates? This can take two minutes.",
-                "将检查出口，并通过最多三条候选线路访问清单中的公开检测目标。最长约两分钟。"), MeasureNow))
+        var message = Shared
+            ? Pick("Check egress and send public GET requests through the connected Rovia system proxy? This test will not launch Codex.",
+                "通过已连接的 Rovia 系统代理检查出口并访问清单中的公开检测目标？本次验收不会启动 Codex。")
+            : Pick("Check egress and send public GET requests to each saved target on up to three candidates? This can take two minutes.",
+                "将检查出口，并通过最多三条候选线路访问清单中的公开检测目标。最长约两分钟。");
+        var title = Shared ? MeasureActive : MeasureNow;
+        if (await ConfirmationDialog.ShowAsync(this, title, message, title))
             await MeasureAsync();
     }
 
@@ -234,6 +259,7 @@ public partial class WorkloadWindow : Window
     {
         if (_plan == null || Plans.SelectedItem is not string name || _pending != null) return;
         Controls.IsEnabled = false;
+        Measuring.Text = Shared ? Pick("Testing the connected proxy without launching Codex.", "正在验收当前代理，不会启动 Codex。") : MeasuringWorkload;
         Waiting.IsVisible = true;
         _pending = new(TimeSpan.FromSeconds(135));
         try
@@ -243,7 +269,7 @@ public partial class WorkloadWindow : Window
             Details.Text = Pick("The system proxy is unchanged.", "本次验收不修改系统代理。");
             Display([], CurrentLimits());
             string[] options = Keep.IsChecked == true ? [] : ["--no-receipt"];
-            var result = await _run(_pending.Token, ["preflight", "--profile", "auto", "--workload", name, "--json", .. options]);
+            var result = await _run(_pending.Token, ["preflight", .. RouteOptions, "--workload", name, "--json", .. options]);
             using JsonDocument document = JsonDocument.Parse(result.Output);
             var response = document.RootElement;
             var current = Resolve(name);
@@ -260,6 +286,8 @@ public partial class WorkloadWindow : Window
             Display(trials, CurrentLimits());
             Details.Text = error switch
             {
+                "not_connected" or "system_proxy_mismatch" => Pick("Connect Rovia in system proxy mode and retry.", "请先使用 Rovia 的系统代理模式连接，再重试。"),
+                "route_changed" => Pick("The route changed. Test the new connection again.", "线路已变更，请重新验收当前连接。"),
                 "unsupported_policy" => Pick("Review direct, per-app or incompatible backend policies.", "请检查直连、应用分流规则及后端兼容性。"),
                 "profile_not_found" or "no_route" => Pick("Import a compatible, reachable route first.", "请先导入兼容且可用的节点。"),
                 "workload_rejected" => Pick("No route met every limit. Compare the samples by trial.", "没有线路同时达标。可切换采样批次查看每项差距。"),
@@ -273,7 +301,8 @@ public partial class WorkloadWindow : Window
         catch (OperationCanceledException)
         {
             SetHeadline(Pick("Check cancelled", "验收已取消"));
-            Details.Text = Pick("The temporary session has been asked to stop.", "已请求停止临时会话。");
+            Details.Text = Shared ? Pick("Only the test was cancelled.", "仅取消本次验收。")
+                : Pick("The temporary session has been asked to stop.", "已请求停止临时会话。");
         }
         catch { SetHeadline(Pick("Result unavailable. Refresh the workload.", "验收结果不可用，请重新选择清单。"), false); }
         finally { _pending.Dispose(); _pending = null; Waiting.IsVisible = false; Controls.IsEnabled = true; }
