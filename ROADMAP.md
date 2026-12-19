@@ -4,6 +4,27 @@ Read this with [README.md](README.md) for the current Windows implementation.
 The [developer and AI CLI guide](docs/AI-CLI.md) describes task sessions,
 stable routing, guard recovery and the limits of each mode.
 
+## Task readiness
+
+[Task readiness](docs/TASK-READINESS.md) ties the desktop and CLI to a
+single launch decision. The implementation spans six stages.
+
+1. Versioned local workload files declare one to six distinct service
+   dependencies and inclusive first-byte and optional stream-gap budgets.
+2. Each trial probes the same verified loopback endpoint concurrently,
+   then verifies the backend identity again before publishing any result.
+3. The CLI supports offline discovery and previews, standalone preflight,
+   and a freshly checked single child launch. Startup and cancellation
+   belong to the foreground task.
+4. At most 32 local receipts support offline comparison under changed
+   budgets. They can be disabled or cleared and never authorize a launch.
+5. Desktop offers a bilingual editor, service-level results, cancellation
+   and offline replay from the sidebar.
+6. Synthetic service and backend fixtures, actual child processes and
+   headless UI tests cover rejection, fallback, identity loss, cancellation,
+   privacy and offline replay. Production service timings and operating
+   system traffic coverage require separate measurements.
+
 ## Architecture
 
 | Project | Responsibility |
@@ -163,7 +184,8 @@ Create a self-contained Windows package from the repository root.
 dotnet publish src/Rovia.Desktop/Rovia.Desktop.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/win-x64
 ```
 
-Run `publish/win-x64/Rovia.Desktop.exe`. Keep the entire publish directory. The
+Run `publish/win-x64/Rovia.Desktop.exe` or use `publish/win-x64/rovia.exe`
+from a terminal. Keep the entire publish directory. The
 Desktop starts `runtime/rovia.exe`, which requires the files beside it. sing-box is
 installed on first connection under `%LOCALAPPDATA%\Rovia\bin` from the official
 release after SHA-256 verification.

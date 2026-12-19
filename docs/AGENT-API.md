@@ -4,6 +4,12 @@ Use `rovia capabilities --json` to discover the commands in a build.
 The JSON commands below control the shared desktop host. Use a task session
 when only one child process should inherit proxy settings.
 
+For per-task network checks, see [Task readiness](TASK-READINESS.md).
+Use `workloads --json` and `workloads show <name> --json` to map slots,
+then `preflight --profile auto --workload <name> --dry-run --json` to
+inspect the proposed check. A live check contacts configured services.
+A historical simulation never grants permission to start a child.
+
 ## JSON controls
 
 ```text

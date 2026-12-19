@@ -1,8 +1,10 @@
 # Rovia
 
-Rovia is a reusable intelligent proxy routing engine that monitors, scores,
-selects, and fails over between proxy routes while delegating protocol transport
-to existing backends such as sing-box and Xray.
+Rovia is a Windows proxy router for AI and developer workflows. A coding
+assistant can depend on a model stream, a code host and a package index at
+the same time. [Task readiness](docs/TASK-READINESS.md) checks the full set
+on one route before starting a program. Compare timing thresholds offline
+using local receipts. Transport is provided by sing-box or Xray.
 
 Use the shared Windows host for proxy-aware applications, or start one
 developer tool with its own loopback proxy. The [AI CLI guide](docs/AI-CLI.md)
@@ -106,6 +108,16 @@ history. `check-config` and `xhttp-profiles` withhold sensitive output by
 default. Use `--reveal` only in a private interactive terminal.
 
 ### Developer tools and automation
+
+Use **Task readiness** in Desktop to set public health targets and save
+a workload. Inspect or preview it offline before any request.
+
+```text
+rovia workloads --json
+rovia workloads show coding --json
+rovia preflight --profile auto --workload coding --dry-run --json
+```
+
 
 Preview one task, then run it with the child's streams and exit code intact.
 Replace the sample client with an installed executable. Inspect or stop a

@@ -28,6 +28,22 @@ Avoid typing secrets into shell commands or chat. The interactive
 `--reveal` option on `check-config` and `xhttp-profiles` displays sensitive
 output only after confirmation.
 
+## Check every dependency before launch
+
+See [Task readiness](TASK-READINESS.md) for setting per-service budgets,
+testing up to three candidates, and replaying local receipts. An isolated
+run with `--workload` requires a fresh pass on the child's own proxy.
+A standalone preflight releases the proxy after the check.
+
+```text
+rovia workloads --json
+rovia workloads show coding --json
+rovia preflight --profile auto --workload coding --dry-run --json
+rovia preflight --profile auto --workload coding --json
+rovia run --profile auto --workload coding -- ai-client chat
+rovia receipts --json
+```
+
 ## Run one task
 
 Replace the example client with an installed executable. Keep Rovia options
