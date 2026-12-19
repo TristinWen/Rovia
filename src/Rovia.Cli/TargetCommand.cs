@@ -92,6 +92,5 @@ internal static partial class RoviaCli
     }
 
     private static bool SameDiagnosticRoute(RuntimeState saved, RuntimeState? live) =>
-        live is { IsRunning: true } && saved.ProcessId == live.ProcessId && saved.StartedAt == live.StartedAt &&
-        saved.NodeId == live.NodeId && saved.BackendProcessId == live.BackendProcessId && saved.LocalEndpoint == live.LocalEndpoint;
+        saved.SameMeasurementRoute(live);
 }

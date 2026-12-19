@@ -25,6 +25,13 @@ public sealed record RuntimeState
     public double?           DownloadMbps    { get; init; }
     public DateTimeOffset?   PerformanceAt   { get; init; }
 
+    /// <summary>Reject samples spanning an in-progress switch or a restarted backend on the same endpoint.</summary>
+    public bool SameMeasurementRoute(RuntimeState? current) =>
+        IsRunning && !Switching && current is { IsRunning: true, Switching: false } &&
+        ProcessId == current.ProcessId && StartedAt == current.StartedAt && NodeId == current.NodeId &&
+        BackendProcessId == current.BackendProcessId && BackendStartedUtcTicks == current.BackendStartedUtcTicks &&
+        LocalEndpoint == current.LocalEndpoint;
+
     /// <summary>Rejects missing creation evidence and recycled IDs, including a new copy of the same backend.</summary>
     public bool MatchesBackend(int processId, string processName, long startedUtcTicks) =>
         processId > 0 && BackendProcessId == processId && startedUtcTicks > 0 && BackendStartedUtcTicks == startedUtcTicks &&
