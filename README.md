@@ -8,6 +8,8 @@ See [ROADMAP.md](ROADMAP.md) for architecture constraints, current limitations,
 new-machine setup, prioritized milestones, and handoff requirements.
 See [docs/ANDROID.md](docs/ANDROID.md) for the native Android architecture and
 release path.
+See [docs/AI-CLI.md](docs/AI-CLI.md) for the planned agent interface and its
+privacy and traffic coverage tests. The proposed commands are not available yet.
 
 ## Architecture
 
@@ -41,7 +43,7 @@ The dependency direction is intentionally constrained:
 - Trojan, VMess, and SIP002 Shadowsocks parsing and sing-box mapping.
 - Plain-text and Base64 subscription import with stable deduplication.
 - Durable local JSON storage with unknown share-link parameters preserved.
-- Bounded TCP health probes with rolling success, failure, latency, and jitter metrics.
+- Concurrent TCP health probes (default limit of eight) with rolling success, failure, latency, and jitter metrics.
 - Deterministic stability-first scoring, hysteresis, and emergency failover.
 - Startup transport fallback with real proxy-egress verification before activation.
 - Deterministic sing-box configuration and managed process lifecycle.
@@ -49,7 +51,7 @@ The dependency direction is intentionally constrained:
 - A controllable runtime host with automatic monitoring and route history.
 - Safe Windows system proxy activation with previous-setting restoration.
 - Optional transparent TUN capture for applications that ignore system proxies.
-- A simple Avalonia desktop control panel shared with the same Core and runtime.
+- A bilingual Avalonia client with searchable routes, per-node TCP latency and live session metrics.
 - Automatic Xray selection for VLESS XHTTP, including bounded XMUX reuse profiles for long streams.
 - Memory-only live backend traffic logs, selected-connection deletion, and explicit
   display of the active proxy core in Desktop.
@@ -69,7 +71,7 @@ dotnet test Rovia.sln --configuration Release
 ## CLI
 
 ```text
-rovia import "vless://..."
+rovia import <share-link>
 rovia list
 rovia remove <node-id>
 rovia subscription-add <name> <url>
@@ -89,6 +91,12 @@ rovia history
 rovia export-diagnostics [output.zip]
 rovia disconnect
 ```
+
+`import` accepts VLESS, Trojan, VMess and Shadowsocks links. Share links and
+subscription URLs can contain secrets. Command arguments may appear in shell
+history. For interactive use, paste the value into the masked Desktop dialog.
+`check-config` and `xhttp-profiles` print sensitive configuration or share links.
+Keep their output out of AI conversations, issue reports and shared terminals.
 
 `connect` starts a detached runtime host that owns the compatible proxy core and exposes a local proxy at
 `127.0.0.1:2080` by default. It verifies real HTTP egress before changing the
@@ -150,8 +158,8 @@ to sing-box `route`, `direct`, or `reject` actions. For example:
 }
 ```
 
-Remote DNS uses the selected proxy by default to prevent resolver traffic from
-bypassing the optimized route. A matcherless rule is rejected instead of silently
+The sing-box adapter uses the proxy for remote DNS by default. Xray does
+not apply this policy file. A matcherless rule is rejected instead of silently
 capturing all traffic.
 
 `speed-test` warms the proxy connection, reports the median of three application
@@ -183,14 +191,23 @@ Build and launch the lightweight desktop shell after building the solution:
 dotnet run --project src/Rovia.Desktop --configuration Release
 ```
 
-Subscription providers are persisted separately from nodes. Refresh atomically
-replaces only the selected provider's nodes while preserving stable node labels.
+Desktop uses the Windows display language (Chinese or English fallback) and
+honors `ROVIA_DATA_DIR`. Use **Ctrl+F** to filter routes by name, protocol or
+endpoint. Select **Automatic** to favor stability, or choose a route and
+press **Connect**. The session panel shows the live route even when a different
+item is selected. Closing the window leaves the host running.
 
-The desktop application can import links, display persisted nodes, start automatic
-routing, inspect runtime status, run speed tests and diagnostics, select system-
-proxy or TUN mode, and disconnect. It also imports HTTP subscription URLs containing
-VLESS, Trojan, VMess, and Shadowsocks entries. It delegates parsing and state to the
-existing libraries and controls the same runtime host as the CLI.
+**Test latency** checks TCP reachability per node. **Speed test** separately
+measures latency and throughput through the active connection. Status and
+disconnect remain available during a test. The host discards outdated
+measurements after a switch. Desktop flags sessions it cannot confirm.
+
+A one-time subscription import upserts the batch in a single write. Select
+**Save and refresh in automatic mode** to retain the provider. The automatic
+host checks for due providers every five minutes. The default refresh interval
+is six hours. Empty, wholly invalid or oversized responses (over 4 MiB) leave
+existing routes intact. Partial feeds can replace a provider's routes with the
+valid entries. Manage saved providers with the `subscription-*` commands.
 
 ## Current status
 
@@ -205,14 +222,19 @@ host is not yet registered as an operating-system service or startup task.
 
 TUN configuration is opt-in and validated against sing-box, but requires an
 elevated Windows process for real traffic capture. Mobile platform VPN bridges,
-Hysteria2/TUIC parsing and subscription scheduling remain
-future milestones.
+Hysteria2/TUIC parsing and per-task agent sessions remain future milestones.
 
-Credentials are encrypted in the local node file with Windows DPAPI for the
-current user. Generated proxy-core configs are removed after disconnect and during
-interrupted-session recovery. Rovia never includes credentials in node display
-strings, normal CLI output, scoring diagnostics, live-log persistence, or support
-ZIP exports.
+Node credentials and saved subscription URLs use Windows DPAPI for the
+current user. Legacy subscription URLs are replaced with source IDs in node
+metadata when the repository opens. Existing provider files migrate when
+the protected store reads or writes them. Back up data before upgrading.
+Older versions cannot read protected provider URLs.
+
+Generated proxy-core configs are removed after disconnect and during
+interrupted-session recovery. Node labels, hosts and other metadata can
+remain readable. Inspect diagnostic archives before sharing, including logs
+and runtime messages. System proxy mode covers applications that respect
+those settings. Real TUN and leak testing remain open.
 
 ## Non-goals
 

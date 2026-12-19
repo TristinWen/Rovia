@@ -2,6 +2,8 @@
 
 This document is the handoff source for continuing Rovia development on another
 machine. Read it together with `README.md` before changing architecture.
+For future agent integration, see the [AI CLI assessment](docs/AI-CLI.md)
+and its proposed acceptance criteria. The existing CLI remains human-oriented.
 
 ## Product direction
 
@@ -39,8 +41,9 @@ Implemented and validated:
 - Atomic JSON node persistence with current-user Windows DPAPI credential encryption
   and automatic plaintext migration.
 - Deterministic sing-box and Xray configuration with verified managed binary provisioning.
-- TCP health samples, rolling success/failure metrics, stability-first scoring,
-  deterministic ranking, hysteresis, and explicit failover state.
+- Bounded TCP probe batches, a single repository snapshot per ranking,
+  on-demand fallback DNS and linear monitoring decisions. The default
+  concurrency limit is eight. Cancellation discards incomplete batches.
 - Real proxy egress checks, multi-target diagnostics, warmed median proxy latency,
   and bounded quick download throughput measurements.
 - Pre-connect endpoint diagnostics covering active adapters, Cloudflare WARP,
@@ -52,6 +55,8 @@ Implemented and validated:
 - Standards-compliant sing-box HTTP transport mapping with host lists, request
   paths and methods, bounded HTTP/2 health checks, and rejection of unknown types.
 - Cross-process runtime status, speed-test, diagnostics, and clean disconnect.
+- Current-user control pipes with bounded concurrency, independent disconnect
+  during measurements and session snapshots that invalidate stale samples.
 - Versioned Desktop/runtime compatibility checks and incremental, memory-only live
   backend logs for both sing-box and Xray.
 - Detached runtime ownership independent of the invoking CLI/Desktop, repeated
@@ -67,6 +72,11 @@ Implemented and validated:
 - Opt-in sing-box TUN configuration with strict automatic routes.
 - Desktop controls for links, subscriptions, nodes, traffic mode, diagnostics,
   speed testing, connection, and disconnection.
+- Chinese and English Desktop controls, route filtering, per-node TCP latency,
+  live session metrics, masked link entry and optional provider scheduling.
+- Shared four-protocol link parsing, batch writes, protected provider URLs
+  and validation before provider replacement. A feed with no valid nodes
+  leaves previously saved routes intact.
 - Persisted backend-independent routing/DNS policy with deterministic sing-box
   domain, suffix, CIDR, process, direct, proxy, reject, and proxied-DNS mapping.
 - Generated policy configuration validates against installed sing-box 1.12 with
@@ -79,12 +89,24 @@ Last known validation baseline:
 dotnet build Rovia.sln --configuration Release
 dotnet test Rovia.sln --configuration Release --no-build
 
-75 tests passed (including opt-in installed sing-box configuration validation)
+115 tests passed on Windows x64 without an installed backend
 0 build warnings
 0 build errors
 ```
 
-The existing real VLESS node is stored outside Git under `%LOCALAPPDATA%\Rovia`.
+The optional installed sing-box check requires `ROVIA_SING_BOX_TEST_PATH`.
+This run used temporary data, synthetic nodes, local pipes, loopback TCP
+and headless Avalonia rendering. It did not exercise a live proxy, elevated
+TUN, real DNS or UDP leak protection, sleep or network switching.
+
+The local `rovia rank` comparison used Release builds from `3f0e612` and
+`c512270`, synthetic DPAPI-protected nodes on one loopback TCP listener
+and a separate CLI process per run. After one warm-up the median of three
+runs was 715 ms vs 190 ms for 60 nodes and 2,202 ms vs 192 ms for 120 nodes.
+This measures local ranking and process overhead. Internet throughput and
+end-to-end latency require separate measurements.
+
+Keep real node data outside Git under `%LOCALAPPDATA%\Rovia`.
 Credentials and generated binaries must never be committed.
 
 ## Active handoff
@@ -94,11 +116,12 @@ implemented; Windows startup registration and operating-system event recovery re
 
 Recommended next development slice:
 
-1. Register the detached host as an optional per-user Windows startup task.
-2. Add explicit Windows sleep/resume notification handling; network-interface and
-   availability changes already trigger immediate health re-evaluation.
-3. Add integration coverage for duplicate start, clean stop, and unclean process
-   recovery around a controllable fake backend.
+1. Isolate secrets from command arguments and default output. Define the
+   machine-readable status, dry-run and error contracts in the AI CLI proposal.
+2. Test duplicate start, startup timeout, clean stop and crash recovery with
+   a controllable fake backend. Ensure a timed-out launch cannot activate later.
+3. Validate task-scoped routing, traffic coverage, OS resume and fail-closed
+   behavior on an isolated machine before making protection claims.
 
 After that slice, continue P0 with elevated real-TUN validation and cleanup, local
 ACL hardening, and Desktop tray/startup behavior. Continue P1 with node groups and
@@ -227,8 +250,8 @@ native service/extension must continue when the Unity UI process is suspended.
 
 - Windows TUN configuration is generated and checked, but real elevated TUN traffic
   has not been accepted as a release-quality validated feature.
-- Runtime is a detached host independent of CLI/Desktop, but is not registered for
-  per-user Windows startup and does not yet consume OS resume/network events.
+- Runtime monitors network changes in automatic mode. Windows startup
+  registration and explicit sleep/resume handling remain open.
 - Subscription providers, manual refresh, and background due refresh are persisted.
 - Routing/DNS policy is configured through `routing.json`; Desktop does not yet
   provide a visual policy editor.
@@ -237,8 +260,11 @@ native service/extension must continue when the Unity UI process is suspended.
 - Hysteria2 and TUIC enum values exist but their parsers/adapters do not.
 - Credentials are protected with current-user Windows DPAPI. Non-credential node
   metadata remains readable JSON, and explicit file ACL hardening remains planned.
-- Desktop has no tray integration, installer, updater, localization, or accessibility
-  validation.
+- Desktop has no tray integration, installer, updater or accessibility validation.
+  Raw backend diagnostics and CLI output retain their original language.
+- System proxy mode depends on application support. Xray does not apply
+  the sing-box routing and DNS policy. Strict disconnection protection,
+  task isolation and general JSON output remain proposals.
 - Android and iOS projects do not exist yet.
 
 ## New-machine setup
@@ -269,6 +295,11 @@ installed on first connection under `%LOCALAPPDATA%\Rovia\bin` from the official
 release after SHA-256 verification.
 
 ## Handoff checklist
+
+List the optimization items before each round. Complete the agreed items
+together and keep each independently verifiable change in its own commit.
+Push each item to the working branch and leave the default branch unchanged
+unless a merge is requested.
 
 Before each commit:
 
