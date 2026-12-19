@@ -8,6 +8,7 @@ using Rovia.Runtime.Tasks;
 if (args is ["run", "-c", string path])
 {
     using var config = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+    using var held = File.Exists("hold-open") ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
     var inbound = config.RootElement.GetProperty("inbounds")[0];
     int port = (inbound.TryGetProperty("listen_port", out var listen) ? listen : inbound.GetProperty("port")).GetInt32();
     string[] excluded = ["ROVIA_TEST_PRIVATE_CANARY", "OPENAI_API_KEY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];

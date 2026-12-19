@@ -48,5 +48,49 @@ public sealed class BackendIsolationTests : IDisposable
         finally { Environment.SetEnvironmentVariable(key, previous); }
     }
 
+    private string ConfigPath(bool xray) => Path.Combine(_directory.FullName, xray ? "xray.json" : "sing-box.json");
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadinessRemovesConfigBeforeReturning(bool xray)
+    {
+        await using IProxyBackend backend = Create(xray, Fixture);
+        await backend.StartAsync(Node(xray));
+        Assert.True((await backend.GetStatusAsync()).IsRunning);
+        Assert.False(File.Exists(ConfigPath(xray)));
+        await backend.SwitchNodeAsync(Node(xray));
+        Assert.True((await backend.GetStatusAsync()).IsRunning);
+        Assert.False(File.Exists(ConfigPath(xray)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CleanupFailureAbortsReadinessAndRetriesAfterStoppingTheOwner(bool xray)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        File.WriteAllText(Path.Combine(_directory.FullName, "hold-open"), "");
+        await using IProxyBackend backend = Create(xray, Fixture);
+        var error = await Assert.ThrowsAsync<IOException>(() => backend.StartAsync(Node(xray)));
+        Assert.DoesNotContain(_directory.FullName, error.Message);
+        Assert.False((await backend.GetStatusAsync()).IsRunning);
+        Assert.False(File.Exists(ConfigPath(xray)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedStartRemovesOnlyFilesCreatedByThisBackend(bool xray)
+    {
+        await using IProxyBackend backend = Create(xray, Path.Combine(_directory.FullName, "missing.exe"));
+        await Assert.ThrowsAsync<System.ComponentModel.Win32Exception>(() => backend.StartAsync(Node(xray)));
+        Assert.False(File.Exists(ConfigPath(xray)));
+        File.WriteAllText(ConfigPath(xray), "unrelated");
+        await Assert.ThrowsAnyAsync<IOException>(() => backend.StartAsync(Node(xray)));
+        await backend.StopAsync();
+        Assert.Equal("unrelated", File.ReadAllText(ConfigPath(xray)));
+    }
+
     public void Dispose() => _directory.Delete(true);
 }

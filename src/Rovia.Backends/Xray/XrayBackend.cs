@@ -11,6 +11,7 @@ public sealed class XrayBackend(
     BackendReadinessProbe? readinessProbe = null,
     Action<string, string>? liveLog = null) : IProxyBackend
 {
+    private readonly BackendConfigFile _config = new(options.WorkingDirectory, "xray.json");
     private readonly BackendReadinessProbe _readinessProbe = readinessProbe ?? new();
     private Process? _process;
     private long?    _processStartedUtcTicks;
@@ -23,17 +24,17 @@ public sealed class XrayBackend(
     {
         if (_process is { HasExited: false })
             throw new InvalidOperationException("Xray is already running.");
-        Directory.CreateDirectory(options.WorkingDirectory);
-        string configPath = Path.Combine(options.WorkingDirectory, "xray.json");
-        await File.WriteAllTextAsync(configPath, configBuilder.Build(node, options), cancellationToken);
-        _process = BackendProcess.Prepare(options.ExecutablePath, options.WorkingDirectory, configPath);
-        _process.ErrorDataReceived += (_, eventArgs) => Capture("WARN", eventArgs.Data);
-        _process.OutputDataReceived += (_, eventArgs) => Capture("INFO", eventArgs.Data);
         try
         {
+            _lastError = null;
+            string configPath = await _config.WriteAsync(configBuilder.Build(node, options), cancellationToken);
+            _process = BackendProcess.Prepare(options.ExecutablePath, options.WorkingDirectory, configPath);
+            _process.ErrorDataReceived += (_, eventArgs) => Capture("WARN", eventArgs.Data);
+            _process.OutputDataReceived += (_, eventArgs) => Capture("INFO", eventArgs.Data);
             _processStartedUtcTicks = BackendProcess.Start(_process);
             await _readinessProbe.WaitAsync(options.ListenAddress, options.ListenPort,
                 () => _process.HasExited, () => _lastError, "Xray", cancellationToken);
+            _config.Remove();
             _nodeId = node.Id;
         }
         catch
@@ -63,7 +64,7 @@ public sealed class XrayBackend(
             _processStartedUtcTicks = null;
             _nodeId  = null;
         }
-        finally { DeleteRuntimeConfig(); }
+        finally { _config.Remove(); }
     }
 
     public async Task SwitchNodeAsync(ProxyNode node, CancellationToken cancellationToken = default)
@@ -92,12 +93,5 @@ public sealed class XrayBackend(
         string classified = BackendLogLevel.Classify(level, message);
         _lastError = classified is "WARN" or "ERROR" ? message : _lastError;
         liveLog?.Invoke(classified, message);
-    }
-
-    private void DeleteRuntimeConfig()
-    {
-        try { File.Delete(Path.Combine(options.WorkingDirectory, "xray.json")); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
     }
 }
