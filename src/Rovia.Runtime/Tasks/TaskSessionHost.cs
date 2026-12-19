@@ -32,6 +32,8 @@ public sealed class TaskSessionHost : IAsyncDisposable
         _server = control.RunAsync(_control.Token);
     }
 
+    public void ClearBackendConfigs() => _store.ClearBackendConfigs(_current.Id);
+
     public void Ready(TaskRoute route)
     {
         lock (_gate)

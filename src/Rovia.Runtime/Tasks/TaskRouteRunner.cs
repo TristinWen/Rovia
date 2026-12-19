@@ -12,7 +12,8 @@ public sealed record TaskRoute(string Backend, int Port, DateTimeOffset Verified
     TaskProcess? Transport = null, TaskProcess? Child = null);
 
 /// <summary>Owns one pinned loopback route until the child exits, fails or is explicitly cancelled.</summary>
-public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, MultiTargetEgressVerifier verifier)
+public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, MultiTargetEgressVerifier verifier,
+    Action? clearBackendConfigs = null)
 {
     public async Task<int> RunAsync(TaskLaunch launch, IEnumerable<ProxyNode> candidates,
         CancellationToken startup, CancellationToken lifetime, Action<TaskRoute>? ready = null)
@@ -31,6 +32,9 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
             try
             {
                 await backend.StartAsync(node, preparation.Token);
+                // Backend readiness means it has consumed its configuration. Remove credentials
+                // before verification or child launch. Failure must not fall back to another route.
+                clearBackendConfigs?.Invoke();
                 // Both sing-box mixed and Xray HTTP inbounds accept the exact URL supplied to the child.
                 EgressVerificationResult result = await verifier.VerifyAsync(endpoint, preparation.Token);
                 if (result.FastestSuccess is not { } sample)
@@ -40,13 +44,15 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
                 }
                 BackendStatus status = await backend.GetStatusAsync(preparation.Token);
                 if (!status.IsRunning || status.LocalEndpoint?.Port != port || status.LocalEndpoint.Host != "127.0.0.1")
-                    throw new TaskRouteException("backend_failed");
+                    throw new InvalidOperationException("Backend did not open the selected endpoint.");
                 route = new(status.BackendName ?? "unknown", port, DateTimeOffset.UtcNow,
                     sample.Duration.TotalMilliseconds, TaskProcess.Capture(status.ProcessId));
             }
             catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidOperationException
-                or NotSupportedException or TimeoutException or System.ComponentModel.Win32Exception or TaskRouteException)
+                or NotSupportedException or TimeoutException or System.ComponentModel.Win32Exception)
             {
+                // A failed startup may have written a partial configuration before returning.
+                clearBackendConfigs?.Invoke();
                 failure = "backend_failed";
                 continue;
             }

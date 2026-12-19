@@ -130,6 +130,45 @@ public sealed class TaskRouteTests
     }
 
     [Fact]
+    public async Task CredentialCleanupFailure_PreventsChildLaunchAndRouteRetry()
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        int attempts = 0;
+        TaskRouteRunner runner = new(port => new FixtureBackend(port, "http://127.0.0.1/", _ =>
+        {
+            attempts++;
+            return Task.CompletedTask;
+        }), new(new FailedProbe(), [new Uri("http://127.0.0.1/")], 1),
+            () => throw new TaskRouteException("cleanup_failed"));
+        TaskLaunch launch = TaskLaunch.Parse(["run", "--profile", "auto", "--", "never-run"]);
+        TaskRouteException failure = await Assert.ThrowsAsync<TaskRouteException>(() =>
+            runner.RunAsync(launch, [new() { Id = "first" }, new() { Id = "second" }], timeout.Token, timeout.Token));
+        Assert.Equal("cleanup_failed", failure.Code);
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
+    public async Task FailedStartup_ClearsPartialConfigurationBeforeRetry()
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        int starts = 0;
+        bool partial = false;
+        TaskRouteRunner runner = new(port => new FixtureBackend(port, "http://127.0.0.1/", _ =>
+        {
+            Assert.False(partial);
+            partial = true;
+            starts++;
+            throw new IOException();
+        }), new(new FailedProbe()), () => partial = false);
+        TaskLaunch launch = TaskLaunch.Parse(["run", "--profile", "auto", "--", "never-run"]);
+        TaskRouteException failure = await Assert.ThrowsAsync<TaskRouteException>(() =>
+            runner.RunAsync(launch, [new() { Id = "first" }, new() { Id = "second" }], timeout.Token, timeout.Token));
+        Assert.Equal("backend_failed", failure.Code);
+        Assert.Equal(2, starts);
+        Assert.False(partial);
+    }
+
+    [Fact]
     public async Task FailedEgress_DoesNotStartChild()
     {
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));

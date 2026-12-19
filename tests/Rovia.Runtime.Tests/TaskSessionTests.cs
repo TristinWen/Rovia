@@ -41,6 +41,49 @@ public sealed class TaskSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task FailedRecovery_KeepsSessionMarkerUntilRetryRemovesCredentials()
+    {
+        TaskSessionStore store = new(_root.FullName);
+        string directory = store.SessionDirectory(_id);
+        Directory.CreateDirectory(directory);
+        string marker = Path.Combine(directory, "session.json");
+        string config = Path.Combine(directory, "xray.json");
+        using Process current = Process.GetCurrentProcess();
+        TaskSessionInfo stale = new(_id, TaskProcess.Capture(current) with { StartedUtcTicks = 1 }, DateTimeOffset.UtcNow, true);
+        File.WriteAllText(marker, JsonSerializer.Serialize(stale));
+        // A directory at the reserved filename reliably denies File.Delete on Windows and Unix.
+        Directory.CreateDirectory(config);
+        TaskRouteException failure = await Assert.ThrowsAsync<TaskRouteException>(() =>
+            store.DisconnectAsync(_id, true, CancellationToken.None));
+        Assert.Equal("cleanup_failed", failure.Code);
+        Assert.True(File.Exists(marker));
+        Directory.Delete(config);
+        File.WriteAllText(config, "synthetic");
+        Assert.True(await store.DisconnectAsync(_id, true, CancellationToken.None));
+        Assert.False(File.Exists(config));
+        Assert.False(File.Exists(marker));
+    }
+
+    [Fact]
+    public async Task LockedConfiguration_BlocksCleanupAndKeepsRecoveryEvidence()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        TaskSessionStore store = new(_root.FullName);
+        string directory = store.SessionDirectory(_id);
+        Directory.CreateDirectory(directory);
+        using CancellationTokenSource lifetime = new();
+        TaskSessionHost host = new(store, _id, false, lifetime);
+        string path = Path.Combine(directory, "sing-box.json");
+        File.WriteAllText(path, "synthetic");
+        using FileStream locked = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        Assert.Equal("cleanup_failed", Assert.Throws<TaskRouteException>(host.ClearBackendConfigs).Code);
+        TaskRouteException failure = await Assert.ThrowsAsync<TaskRouteException>(() => host.DisposeAsync().AsTask());
+        Assert.Equal("cleanup_failed", failure.Code);
+        Assert.True(File.Exists(Path.Combine(directory, "session.json")));
+    }
+
+    [Fact]
     public async Task StopDuringStartup_CancelsOnlySelectedSession()
     {
         TaskSessionStore store = new(_root.FullName);

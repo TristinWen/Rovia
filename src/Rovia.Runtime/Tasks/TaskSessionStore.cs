@@ -91,7 +91,29 @@ public sealed class TaskSessionStore(string dataDirectory)
         finally { File.Delete(temporary); }
     }
 
-    internal void Remove(string id) => File.Delete(StatePath(id));
+    internal void ClearBackendConfigs(string id)
+    {
+        try
+        {
+            string directory = SessionDirectory(id);
+            // File.Exists can also return false on access errors. Delete directly and fail closed.
+            File.Delete(Path.Combine(directory, "sing-box.json"));
+            File.Delete(Path.Combine(directory, "xray.json"));
+        }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new TaskRouteException("cleanup_failed");
+        }
+    }
+
+    internal void Remove(string id)
+    {
+        // Retain the non-secret marker whenever cleanup fails, including on normal host disposal.
+        ClearBackendConfigs(id);
+        try { File.Delete(StatePath(id)); }
+        catch (DirectoryNotFoundException) { }
+    }
 
     private TaskSessionInfo? Read(string id)
     {
@@ -184,7 +206,6 @@ public sealed class TaskSessionStore(string dataDirectory)
         {
             // A crashed launcher cannot unlink its files. Never recursively delete user-supplied paths.
             string directory = SessionDirectory(id);
-            RuntimePreflight.DeleteGeneratedConfigs(directory);
             Remove(id);
             if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
                 Directory.Delete(directory);

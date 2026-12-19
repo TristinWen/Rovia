@@ -10,7 +10,6 @@ using Rovia.Core.Policies;
 using Rovia.Core.Repositories;
 using Rovia.Core.Routing;
 using Rovia.Platform.Windows.Security;
-using Rovia.Runtime.Runtime;
 using Rovia.Runtime.Tasks;
 
 /// <summary>Runs one foreground program with a verified, isolated HTTP proxy environment.</summary>
@@ -86,17 +85,16 @@ internal static partial class RoviaCli
                     candidates = (await engine.RankNodesAsync(startup.Token))
                         .Where(row => row.Health.State != NodeHealthState.Offline).Select(row => row.Node).ToArray();
                 }
-                TaskRouteRunner runner = new(CreateTaskBackend, new MultiTargetEgressVerifier(new HttpEgressProbe()));
+                TaskRouteRunner runner = new(CreateTaskBackend, new MultiTargetEgressVerifier(new HttpEgressProbe()),
+                    host.ClearBackendConfigs);
                 return await runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, route =>
                 {
                     startup.CancelAfter(Timeout.InfiniteTimeSpan);
-                    RuntimePreflight.DeleteGeneratedConfigs(directory);
                     host.Ready(route);
                 });
             }
             finally
             {
-                RuntimePreflight.DeleteGeneratedConfigs(directory);
                 if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
                     Directory.Delete(directory);
             }
