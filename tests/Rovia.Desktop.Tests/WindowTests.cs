@@ -28,6 +28,39 @@ public sealed class WindowTests : IDisposable
     public void Dispose() => _directory.Delete(recursive: true);
 
     [AvaloniaFact]
+    public async Task TaskSnapshotAndApplicationRulesUseOnlyLocalData()
+    {
+        CultureInfo.CurrentUICulture = new("zh-CN");
+        string[]? last = null;
+        NetworkToolsWindow window = new(_directory.FullName, (_, args) =>
+        {
+            last = args;
+            return Task.FromResult(new CommandResult(0,
+                """{"schemaVersion":1,"result":{"sessions":[{"sessionId":"923700a552624123afde638fe5a27f03","state":"running","backend":"sing-box","startedAt":"2026-03-01T09:00:00Z"}]}}""", ""));
+        });
+        try
+        {
+            window.Show();
+            await WaitAsync(() => window.SessionList.ItemCount == 1);
+            Assert.Equal(new[] { "sessions", "--json" }, last);
+            window.SessionList.SelectedIndex = 0;
+            Assert.True(window.StopButton.IsEnabled);
+            Capture(window, "tools");
+            window.Tabs.SelectedIndex = 1;
+            window.AppText.Text = "editor.exe";
+            window.ActionBox.SelectedIndex = 2;
+            window.SaveRuleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(() => window.PolicyList.ItemCount == 1);
+            Assert.Equal("Block", new ApplicationRouteStore(_directory.FullName).Read()["editor.exe"].ToString());
+            Capture(window, "app-rules");
+            window.Tabs.SelectedIndex = 2;
+            Capture(window, "protection");
+            Assert.Equal(new[] { "sessions", "--json" }, last);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task EmptyLibraryOffersImportAndDisablesInapplicableActions()
     {
         CultureInfo.CurrentUICulture = new("en-US");
@@ -75,6 +108,7 @@ public sealed class WindowTests : IDisposable
             Assert.Contains("6080", window.EndpointText.Text);
             Assert.Equal("42 ms", window.LatencyText.Text);
             Assert.False(window.ModeComboBox.IsEnabled);
+            Assert.False(window.StableToggle.IsEnabled);
             Assert.Equal(6, window.NodeList.ItemCount);
             Assert.Contains("系统代理", (window.ModeComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString());
             Capture(window, "connected");

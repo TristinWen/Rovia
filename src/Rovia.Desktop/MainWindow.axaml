@@ -82,10 +82,11 @@
     </Border>
 
     <Grid Grid.Column="1" Margin="24,0" RowDefinitions="78,Auto,Auto,*,Auto">
-      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" VerticalAlignment="Center">
-        <TextBlock Classes="title" Text="{x:Static local:Labels.Overview}" FontSize="23" />
-        <TextBlock Grid.Column="1" Text="{x:Static local:Labels.Modes}" Classes="subtle" VerticalAlignment="Center"/>
-        <ComboBox Grid.Column="2" x:Name="ModeComboBox" SelectedIndex="0" MinWidth="146" AutomationProperties.Name="{x:Static local:Labels.Modes}">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10" VerticalAlignment="Center">
+        <TextBlock Classes="title" Text="{x:Static local:Labels.Overview}" FontSize="22" TextTrimming="CharacterEllipsis" />
+        <Button Grid.Column="1" Content="{x:Static local:Labels.ControlCenter}" Click="NetworkToolsClicked" Padding="12,8" />
+        <CheckBox Grid.Column="2" x:Name="StableToggle" Content="{x:Static local:Labels.Stable}" ToolTip.Tip="{x:Static local:Labels.StableTip}"/>
+        <ComboBox Grid.Column="3" x:Name="ModeComboBox" SelectedIndex="0" MinWidth="146" AutomationProperties.Name="{x:Static local:Labels.Modes}">
           <ComboBoxItem Content="{x:Static local:Labels.Proxy}" Tag="system-proxy"/><ComboBoxItem Content="{x:Static local:Labels.Tun}" Tag="tun"/>
         </ComboBox>
       </Grid>

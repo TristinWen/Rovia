@@ -65,14 +65,14 @@ internal sealed class DesktopRuntime(string directory, string? pipeName = null)
             await Task.Delay(150, timeout.Token);
     }
 
-    public async Task ConnectAsync(string? nodeId, string mode, string logLevel, CancellationToken token)
+    public async Task ConnectAsync(string? nodeId, string mode, string logLevel, CancellationToken token, bool stable = false)
     {
         CommandResult check = await RunAsync(token, "runtime-info");
         RuntimeProtocolInfo? info = JsonSerializer.Deserialize<RuntimeProtocolInfo>(check.RequireSuccess());
         if (info?.ProtocolVersion != RuntimeProtocol.Version)
             throw new InvalidOperationException("Desktop and CLI versions differ. Re-publish Rovia.");
 
-        string[] arguments = nodeId is null ? ["connect-auto"] : ["connect", nodeId];
+        string[] arguments = nodeId is not null ? ["connect", nodeId] : stable ? ["connect-auto", "--stable"] : ["connect-auto"];
         ProcessStartInfo start = CreateStartInfo(arguments);
         start.Environment["ROVIA_MODE"] = mode;
         start.Environment["ROVIA_LOG_LEVEL"] = logLevel;

@@ -8,6 +8,35 @@ public static class Labels
     public static string Pick(string english, string chinese) =>
         CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? chinese : english;
 
+    public static string ControlCenter => Pick("Network tools", "网络工具");
+    public static string Stable => Pick("Stable session", "长连接优先");
+    public static string StableTip => Pick("Keep a healthy automatic route even if another scores higher.", "仅在需要故障恢复时切换自动线路。");
+    public static string Inspector => Pick("Privacy & timing", "隐私与测速");
+    public static string Tasks => Pick("Task sessions", "任务会话");
+    public static string AppRoutes => Pick("App routing", "应用分流");
+    public static string Guard => Pick("Kill switch", "断线保护");
+    public static string LaunchHint => Pick("Each proxy-aware client gets its own local proxy. Closing this panel leaves running tasks intact.", "每个遵循代理设置的客户端独立使用本地端口。关闭面板不影响正在运行的任务。");
+    public static string NoTasks => Pick("No running tasks", "暂无运行中的任务");
+    public static string Reload => Pick("Refresh", "刷新");
+    public static string StopTask => Pick("Stop selected task", "停止选中任务");
+    public static string PolicyHint => Pick("Match executable names in sing-box after existing routing rules. Changes apply on reconnect. Only traffic received by the proxy can match.", "sing-box 先执行已有规则，再按程序名分流。重新连接后生效，仅处理实际进入代理的流量。");
+    public static string AppName => Pick("Executable name, e.g. editor.exe", "程序名，例如 editor.exe");
+    public static string ProxyRoute => Pick("Proxy", "代理");
+    public static string Direct => Pick("Direct", "直连");
+    public static string Block => Pick("Block", "阻止");
+    public static string Save => Pick("Save rule", "保存规则");
+    public static string Remove => Pick("Remove rule", "移除规则");
+    public static string GuardHint => Pick("For a single executable, block outbound traffic except loopback. Applies to all Windows users, persists after exit and requires an administrator.", "阻止指定程序向本机回环以外的地址发送流量。影响所有 Windows 用户，退出后仍生效，修改需要管理员权限。");
+    public static string Limit => Pick("Other local proxies, system DNS and helper processes are outside this rule. Use only with a local proxy, not TUN.", "其他本地代理、系统 DNS 和辅助进程不受本规则限制。仅适合配合本地代理使用，不适用于 TUN。");
+    public static string Browse => Pick("Browse", "浏览");
+    public static string GuardTarget => Pick("Full path to the protected .exe", "受保护程序的 .exe 完整路径");
+    public static string Arm => Pick("Enable protection", "开启保护");
+    public static string Disarm => Pick("Remove protection", "解除保护");
+    public static string TaskStart => Pick("Run a task from your terminal", "从终端启动任务");
+    public static string Transition => Pick("Verifying route", "验证线路中");
+    public static string AppEmpty => Pick("No application overrides", "暂无应用分流规则");
+    public static string NextConnect => Pick("Changes apply on the next connection.", "设置在下一次连接时生效。");
+    public static string McpHint => Pick("Read-only agent tools over stdio", "只读 AI 工具 · 本地标准输入输出");
     public static string Overview => Pick("Overview", "连接概览");
     public static string Routes => Pick("Routes", "节点");
     public static string Search => Pick("Search name, host or protocol", "搜索名称、地址或协议");

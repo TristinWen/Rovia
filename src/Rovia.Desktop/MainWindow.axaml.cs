@@ -151,6 +151,9 @@ public partial class MainWindow : Window
         RenderStatus();
     }
 
+    private async void NetworkToolsClicked(object? sender, RoutedEventArgs args) =>
+        await new NetworkToolsWindow(_directory).ShowDialog(this);
+
     private void RenderStatus()
     {
         bool online = Running && !_unknown;
@@ -161,7 +164,7 @@ public partial class MainWindow : Window
         string modeHint = Tun ? TunHint : ProxyHint;
         ToolTip.SetTip(ModeComboBox, modeHint);
         StatusText.Text = _transition ? (Running ? Stopping : Connecting) :
-            _unknown ? Unknown : online ? Online : Offline;
+            _unknown ? Unknown : online ? _state!.Switching ? Transition : Online : Offline;
         StatusDot.Fill = Brush.Parse(_transition || _unknown ? "#FFC571" : online ? "#56E6B2" : "#A3BBD6");
         RouteText.Text = _unknown ? Pick("Cannot confirm the runtime session.", "无法确认当前后台会话。") : online ? $"{_state!.NodeName}   ·   {_state.BackendName}" :
             empty ? EmptyHint : choosing ? Pick("Select a route or clear the search.", "请选择节点或清空搜索。") :
@@ -170,6 +173,9 @@ public partial class MainWindow : Window
         PowerText.Text = _transition ? StatusText.Text : _unknown ? Check : online ? Disconnect : empty ? Import : Connect;
         PowerButton.IsEnabled = !_transition && (online || _unknown || !_editing && !choosing);
         ModeComboBox.IsEnabled = !locked;
+        StableToggle.IsEnabled = !locked && selected is null && !choosing;
+        if (online && _state!.RoutePolicy is "adaptive" or "stable")
+            StableToggle.IsChecked = _state.RoutePolicy == "stable";
         AutoButton.IsEnabled = !_transition;
         NodeList.IsEnabled = !_transition;
         SearchBox.IsEnabled = !_transition;
@@ -179,7 +185,7 @@ public partial class MainWindow : Window
         DeleteButton.IsEnabled = !_editing && !_transition && !_unknown && (!online || selected?.IsActive(_state?.NodeId) != true);
         ImportActions.IsEnabled = !_editing;
         ProbeButton.IsEnabled = !_probing && !empty && !_editing;
-        SpeedButton.IsEnabled = online && !_measuring && !_transition;
+        SpeedButton.IsEnabled = online && !_state!.Switching && !_measuring && !_transition;
         DiagnoseButton.IsEnabled = !_command && !_transition && !_unknown && (online || selected is not null);
         ExportButton.IsEnabled = !_command;
         TimeText.Text = online ? Duration(_state!.StartedAt) : "—";
@@ -226,7 +232,7 @@ public partial class MainWindow : Window
             if (stopping)
                 await _runtime.DisconnectAsync(_closed.Token);
             else
-                await _runtime.ConnectAsync(Selected?.Id, Tun ? "tun" : "system-proxy", _logLevel, _closed.Token);
+                await _runtime.ConnectAsync(Selected?.Id, Tun ? "tun" : "system-proxy", _logLevel, _closed.Token, StableToggle.IsChecked == true);
         }
         catch (Exception ex) { failure = ex; }
         try
