@@ -53,6 +53,52 @@ public sealed class TaskRouteAcceptanceTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PostStartFailure_MarksExecutionBeforeCancellationOrReadinessFailure(bool cancelImmediately)
+    {
+        Fixture fixture = new();
+        int starts = 0, publications = 0;
+        TaskLaunch launch = OperatingSystem.IsWindows()
+            ? new("auto", Path.Combine(Environment.SystemDirectory, "cmd.exe"), ["/d", "/c", "exit", "0"], TimeSpan.FromSeconds(5), false)
+            : new("auto", "/bin/true", [], TimeSpan.FromSeconds(5), false);
+        using CancellationTokenSource lifetime = new();
+        Task<int> execution = fixture.Runner.RunAsync(launch, Routes, default, lifetime.Token,
+            ready: _ =>
+            {
+                Assert.Equal(1, starts);
+                publications++;
+                throw new IOException("synthetic publication failure");
+            },
+            onLaunched: () =>
+            {
+                starts++;
+                if (cancelImmediately)
+                    lifetime.Cancel();
+            });
+        if (cancelImmediately)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => execution);
+        else
+            await Assert.ThrowsAsync<IOException>(() => execution);
+        Assert.Equal(1, starts);
+        Assert.Equal(cancelImmediately ? 0 : 1, publications);
+        Assert.Single(fixture.Started);
+        Assert.Equal(1, fixture.Disposed);
+    }
+
+    [Fact]
+    public async Task LaunchFailure_DoesNotMarkExecution()
+    {
+        Fixture fixture = new();
+        bool launched = false;
+        TaskLaunch missing = NoChild with { Executable = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")) };
+        TaskRouteException error = await Assert.ThrowsAsync<TaskRouteException>(() => fixture.Runner.RunAsync(
+            missing, Routes, default, default, onLaunched: () => launched = true));
+        Assert.Equal("launch_failed", error.Code);
+        Assert.False(launched);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Rejection_PersistsAcrossSubsequentEgressFailureAndNeverLaunches(bool failLastProbe)

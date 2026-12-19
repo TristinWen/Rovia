@@ -17,7 +17,7 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
 {
     public async Task<int> RunAsync(TaskLaunch launch, IEnumerable<ProxyNode> candidates,
         CancellationToken startup, CancellationToken lifetime, Action<TaskRoute>? ready = null,
-        Func<Uri, CancellationToken, Task<bool>>? accept = null, bool checkOnly = false)
+        Func<Uri, CancellationToken, Task<bool>>? accept = null, bool checkOnly = false, Action? onLaunched = null)
     {
         if (launch.DryRun || (checkOnly && accept is null))
             throw new TaskRouteException("invalid_arguments");
@@ -93,6 +93,8 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
             using Process child = StartChild(launch.CreateChild(endpoint));
             try
             {
+                // Process.Start is the point of no return, even if readiness publication fails.
+                onLaunched?.Invoke();
                 preparation.Token.ThrowIfCancellationRequested();
                 ready?.Invoke(route with { Child = TaskProcess.Capture(child.Id) });
                 Task exited = child.WaitForExitAsync();

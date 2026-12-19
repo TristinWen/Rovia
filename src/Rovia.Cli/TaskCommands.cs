@@ -106,9 +106,8 @@ internal static partial class RoviaCli
                 exit = await runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, route =>
                 {
                     startup.CancelAfter(Timeout.InfiniteTimeSpan);
-                    launched = true;
                     host.Ready(route);
-                }, gate is null ? null : gate.AcceptAsync, checkOnly);
+                }, gate is null ? null : gate.AcceptAsync, checkOnly, onLaunched: () => launched = true);
             }
             finally
             {
@@ -138,6 +137,8 @@ internal static partial class RoviaCli
             if (json)
                 return WriteAgentResult(operation, request?.Gate is { } attempted ? new { trials = attempted.Trials, launched, receiptId = saved.Id, storage = saved.Storage } : null,
                     sessionId, errorCode: code, operationId: operationId);
+            if (launched)
+                Console.Error.WriteLine("The child process started and may have completed work. Do not retry automatically.");
             if (saved.Storage != "off") Console.Error.WriteLine($"Rovia receipt {saved.Id ?? saved.Storage}.");
             Console.Error.WriteLine($"Rovia task {operationId}: {code}.");
             return code == "cancelled" ? 130 : 2;
