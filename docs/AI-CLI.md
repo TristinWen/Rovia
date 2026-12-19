@@ -1,113 +1,143 @@
 # Rovia for developer tools and AI clients
 
-This is a design proposal. The first release should let a developer run one
-supported CLI through a chosen route while other applications keep their
-existing network settings. A successful launch alone cannot prove traffic
-coverage or anonymity.
+Choose the scope before launching a tool. A task is a good starting point
+for one proxy-aware program. The shared host affects other applications.
 
-## What works today
+| Scope | Command | Lifetime |
+| --- | --- | --- |
+| Foreground task | `rovia run --profile auto -- <program>` | A separate loopback proxy stays on one route for the child. |
+| Shared host | `rovia connect-auto --stable` | The host stays connected after the CLI or Desktop closes. |
+| Read-only inspection | `rovia mcp --stdio` | The MCP process exits when the client closes stdin. |
 
-- The [CLI](../src/Rovia.Cli/Program.cs) starts a detached host with a per-user
-  mutex and control pipe. On Windows it defaults to the system proxy. TUN is
-  optional. Neither mode scopes a connection to one child process.
-- `runtime-info` returns JSON for Desktop compatibility. Status, ranking and
-  history use text. A speed test can return success with unavailable metrics.
-- Node credentials and subscription URLs use Windows DPAPI in local storage.
-  Import commands still take secrets as arguments. `check-config` prints
-  backend configuration and `xhttp-profiles` prints full share links.
-- Startup checks general HTTP egress. Automatic monitoring ranks TCP probes,
-  and switching stops the previous backend before starting the next.
-  The sing-box adapter applies routing and DNS rules from `routing.json`.
-  The Xray adapter does not apply those rules.
-
-## Priorities and limits
-
-**P0** covers protected inputs and output, session-scoped permissions,
-structured commands and verifiable task isolation. Support a dry run that
-lists affected applications, DNS policy, required permissions and how to undo
-the change. Status and diagnosis should work without reading raw secrets.
-
-**P1** adds streaming diagnostics, task-aware route switching and recovery.
-A strict mode should block unapproved direct traffic through crashes and
-reconnection. Provide a clearly labeled local recovery action. Keep this
-opt-in until failure tests pass. Windows [VPN routing](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/vpn/vpn-routing)
-and [LockDown behavior](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/vpn/vpn-security-features)
-are useful references. Rovia does not currently implement a kill switch.
-
-**P2** can expose the same constrained operations through an optional local
-agent adapter. Reuse CLI permission checks and validation. The adapter
-should have neither unrestricted shell access nor automatic elevation.
-
-Network observers can still see connections to a relay. Its operator can
-observe traffic metadata, and accounts or cookies can identify a user.
-The [EFF privacy guide](https://ssd.eff.org/module/choosing-vpn-thats-right-you)
-explains these limits. Report measured coverage and unknowns explicitly.
-
-## Proposed commands
-
-These examples describe future syntax. The profile name refers to a local
-configuration. The child keeps its own standard input, output and error streams.
+## Prepare a route
 
 ```text
 rovia capabilities --json
-rovia import --stdin
-rovia run --profile work --dry-run --json -- ai-client chat
-rovia run --profile work -- ai-client chat
-rovia status --session <id> --json
-rovia diagnose --profile work --target api --json
-rovia disconnect --session <id> --wait --json
+rovia list --json
 ```
 
-## First release criteria
+Schema 1 returns an operation ID and a state with each command result.
+Inspect `error.code` on failure. Use the opaque `route_` handles from
+`list --json` in automation to avoid copying labels or hostnames.
 
-### Isolate each task
+To add a route, use the masked Desktop dialog or pipe a single line from
+a trusted local source into `rovia import --stdin --json`. For an HTTPS
+subscription, use `rovia subscription-add --stdin --json`. Append
+`--dry-run` to validate input without saving or fetching a feed.
+Avoid typing secrets into shell commands or chat. The interactive
+`--reveal` option on `check-config` and `xhttp-profiles` displays sensitive
+output only after confirmation.
 
-1. Bind a loopback listener for each session. Set proxy variables only in the
-   child environment. Test two simultaneous sessions with different routes and
-   an unrelated control process. Verify each destination sees the expected
-   route. The parent environment, Windows proxy, PAC and routes must stay intact.
-2. Publish a tested client and version matrix. Check inherited `NO_PROXY`,
-   clients that ignore proxy variables and child processes that open their own
-   sockets. Report unsupported coverage explicitly. Reject strict profiles when
-   the requested traffic policy cannot be enforced by the client and backend.
-3. Give each launch an operation ID and a deadline. Cancel timed-out startup
-   before returning. Repeating a stop request must be safe. `--wait` succeeds
-   only after owned listeners and processes have exited. Verify the child's
-   exit code is preserved and cancellation never stops another session.
+## Run one task
 
-### Provide a versioned machine interface
+Replace the example client with an installed executable. Keep Rovia options
+before `--`. Only the preview accepts `--json`.
 
-- Emit one JSON object on stdout for each control command. Include
-  `schemaVersion`, `operationId`, `sessionId`, `state`, `result` and `error`.
-  Keep this schema independent of the Desktop runtime protocol. Preserve the
-  current text output for callers that omit `--json`.
-- Include effective mode, backend, DNS policy, route health, measurement age
-  and declared coverage. Use numeric milliseconds and UTC timestamps.
-  Test schema fixtures under multiple locales. A busy, timed-out or failed
-  measurement must return a distinct error code, retry guidance and nonzero
-  exit status. Mark partial measurements explicitly.
+```text
+rovia run --profile auto --dry-run --json -- ai-client chat
+rovia run --profile auto -- ai-client chat
+```
 
-### Keep credentials and task content private
+Use `auto`, a `route_` handle from the JSON list, a saved ID or a unique
+route name. Inspect the preview for direct rules, DNS behavior and required
+permissions. Startup has a 120-second budget by default. Use `--timeout-ms`
+before `--` to change it. This budget ends when the child starts.
 
-- Read secrets from stdin or a protected local reference. Return validation
-  results without rendering raw configurations. Restrict secret exports to an
-  explicit local action outside the agent interface.
-- Allowlist diagnostic fields. Test synthetic tokens in URLs, passwords,
-  node labels, service errors and request bodies. Scan process arguments,
-  Rovia output, logs, history and unpacked diagnostic archives for those values.
-  Never capture prompts, model responses or authorization headers.
+After an HTTP egress check, the launcher supplies child proxy variables,
+clears inherited `NO_PROXY` and leaves the parent environment, Windows proxy,
+PAC and TUN alone. The child keeps its terminal streams and exit code.
+Rovia writes the task ID to stderr. A backend failure interrupts the task
+without replaying its command.
 
-## Reliability and traffic coverage tests
+From another terminal using the same data directory, inspect or stop one task.
 
-Use controlled endpoints and synthetic traffic. Record the backend, mode,
-client version and observed path for every run. Publish untested combinations
-as unverified. Passing one mode gives no evidence about another.
+```text
+rovia sessions --json
+rovia status --session <task-id> --json
+rovia disconnect --session <task-id> --wait --json
+```
 
-| Test | Acceptance criterion |
-| --- | --- |
-| DNS, IPv4 and IPv6 | Compare resolver logs and destination observations with the declared policy. Test dual-stack and IPv6-only destinations. Separate local bootstrap lookups from application DNS. |
-| UDP and QUIC | Exercise both protocols independently of HTTP. Record direct, proxied or blocked traffic. Reject strict coverage claims when any required flow can leave directly. |
-| Mode coverage | Repeat tests for the proposed task mode, Windows system proxy and elevated sing-box TUN. Reject unsupported Xray TUN and any required routing rule the selected backend cannot apply. |
-| Crashes and resume | Terminate the launcher, host and backend separately. Repeat after sleep, resume and network changes. Check for late activation, stale routes, dead listeners and orphan processes. Restore only settings Rovia owns. |
-| Long streams | Hold a test SSE or WebSocket stream for 30 minutes. Defer score-only switches during a task. On actual failure, report interruption, verify replacement egress and never replay a request automatically. |
-| Service diagnostics | Probe an explicitly configured target without credentials. Distinguish DNS, TLS, time to first byte, stream stalls and HTTP 401, 403, 429 and 5xx responses. A generic egress check cannot establish service availability. |
+Use the 32-character task ID. Omitting `--session` targets the shared host.
+Task stop waits up to 10 seconds by default. Repeat it after an interrupted
+launch to clean up residual task configuration. Desktop also lists and stops
+tasks in **Network tools → Task sessions**.
+
+A client can ignore proxy variables. Other local programs can access the
+loopback port. Direct sockets, client DNS, UDP and QUIC can follow other
+paths. Task mode rejects `--strict`. See [task coverage](TASK-SESSIONS.md).
+
+## Keep a shared route stable
+
+```text
+rovia connect-auto --stable --dry-run --json
+rovia connect-auto --stable --json
+rovia status --json
+rovia disconnect --wait --json
+```
+
+In Desktop, select **Automatic** and enable **Stable session** before
+connecting. Stable mode defers score-only switches while the route remains
+usable. Failure can still trigger a replacement. Rovia checks replacement
+egress and attempts to restore the previous route if verification fails.
+Either switch may interrupt streams. Shared shutdown waits up to 15 seconds
+for the acknowledged processes. A `host_` identifier is for comparison only.
+
+## Application rules and Windows guard
+
+```text
+rovia apps list --json
+rovia apps set client.exe proxy --dry-run --json
+rovia apps set client.exe proxy --json
+rovia apps remove client.exe --json
+```
+
+In **Network tools → App routing**, choose `proxy`, `direct` or `block` by
+executable name. Reconnect for changes to take effect.
+Explicit `routing.json` rules take priority. Application
+rules cover only traffic sing-box receives and can match. Xray rejects
+custom routing and application policies.
+
+**Guard persists across disconnects and applies to every Windows user of the
+specified executable.** Desktop calls this control **Kill switch**.
+It requests a firewall block on non-loopback outbound IPv4 and IPv6.
+Use the absolute path to an existing client. Preview first. CLI changes
+require an elevated terminal and `--confirm`.
+
+```text
+rovia guard enable "C:\Tools\client.exe" --dry-run --json
+rovia guard enable "C:\Tools\client.exe" --confirm --json
+rovia guard status "C:\Tools\client.exe" --json
+```
+
+To recover access, disable the rule using the original path, even if the
+client moved. Check for `disabled` afterward.
+
+```text
+rovia guard disable "C:\Tools\client.exe" --confirm --json
+rovia guard status "C:\Tools\client.exe" --json
+```
+
+`configured` confirms rule settings only. `inactive` indicates a firewall
+policy limitation. A `conflict` requires administrator review because Rovia
+leaves a changed rule untouched. Other local proxies, helper executables and
+OS DNS are outside this rule.
+
+## Diagnose a shared session
+
+Open **Network tools → Privacy & timing** or use the commands below.
+
+- [Service diagnostics](SERVICE-DIAGNOSTICS.md) use configured, credential-free
+  HTTPS targets. Run `rovia diagnose --target ai-stream --stream --json` to
+  measure response headers, first body byte and read gaps. The sample stops
+  at EOF, 64 KiB or a timeout. First byte can precede the first model token.
+- [Privacy checks](PRIVACY-CHECKS.md) start with `rovia privacy --json`, which
+  sends no probes. `rovia privacy --test --json` contacts configured responders.
+  System tests can disclose a public address or resolver. Check each path
+  independently. An unknown result provides no evidence of coverage.
+
+## Connect an MCP client
+
+Set the local MCP executable to Rovia's CLI and pass
+`["mcp", "--stdio"]`. The [JSON and MCP reference](AGENT-API.md) documents
+four read-only tools for capabilities, status, route listing and history.
+MCP cannot start tasks, import routes, run probes or change Windows settings.

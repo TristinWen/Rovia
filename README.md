@@ -4,12 +4,11 @@ Rovia is a reusable intelligent proxy routing engine that monitors, scores,
 selects, and fails over between proxy routes while delegating protocol transport
 to existing backends such as sing-box and Xray.
 
-See [ROADMAP.md](ROADMAP.md) for architecture constraints, current limitations,
-new-machine setup, prioritized milestones, and handoff requirements.
-See [docs/ANDROID.md](docs/ANDROID.md) for the native Android architecture and
-release path.
-See [docs/AI-CLI.md](docs/AI-CLI.md) for the planned agent interface and its
-privacy and traffic coverage tests. The proposed commands are not available yet.
+Use the shared Windows host for proxy-aware applications, or start one
+developer tool with its own loopback proxy. The [AI CLI guide](docs/AI-CLI.md)
+covers task sessions, stable routing, Windows firewall recovery and timing
+checks. See [ROADMAP.md](ROADMAP.md) for architecture constraints, platform
+limits, setup and handoff requirements.
 
 ## Architecture
 
@@ -29,12 +28,14 @@ Backend adapter
  sing-box / Xray
 ```
 
-The dependency direction is intentionally constrained:
+The libraries separate route selection from transport and platform operations.
 
 - `Rovia.Core` contains reusable domain and routing logic and has no project dependencies.
 - `Rovia.Config` parses external configuration into Core models.
 - `Rovia.Backends` adapts Core abstractions to external proxy backends.
-- `Rovia.Cli` is a validation host for the reusable libraries.
+- `Rovia.Runtime` coordinates monitoring, diagnostics and task sessions.
+- `Rovia.Platform.Windows` owns Windows proxy, firewall and process controls.
+- `Rovia.Cli` hosts the runtime and exposes text, JSON and read-only MCP commands.
 
 ## Features
 
@@ -49,9 +50,13 @@ The dependency direction is intentionally constrained:
 - Deterministic sing-box configuration and managed process lifecycle.
 - A CLI for importing, inspecting, probing, ranking, and connecting nodes.
 - A controllable runtime host with automatic monitoring and route history.
-- Safe Windows system proxy activation with previous-setting restoration.
+- Windows system proxy snapshots with restoration when Rovia still owns the settings.
 - Optional transparent TUN capture for applications that ignore system proxies.
 - A bilingual Avalonia client with searchable routes, per-node TCP latency and live session metrics.
+- Stable automatic sessions that defer score-only switches, with egress checks on replacements.
+- Foreground task routing with a separate listener, route choice and stop command per task.
+- Named application routes and a separate opt-in persistent Windows firewall rule.
+- Configurable service timing, stream sampling and traffic path checks.
 - Automatic Xray selection for VLESS XHTTP, including bounded XMUX reuse profiles for long streams.
 - Memory-only live backend traffic logs, selected-connection deletion, and explicit
   display of the active proxy core in Desktop.
@@ -60,8 +65,8 @@ The dependency direction is intentionally constrained:
 
 ## Build and test
 
-Rovia requires the .NET 8 SDK. A compatible `sing-box` executable is additionally
-required for `connect` and `connect-auto`.
+Rovia requires the .NET 8 SDK. Connections use sing-box or Xray depending on
+the transport. Rovia can provision the required backend on Windows.
 
 ```text
 dotnet build Rovia.sln --configuration Release
@@ -71,10 +76,11 @@ dotnet test Rovia.sln --configuration Release
 ## CLI
 
 ```text
-rovia import <share-link>
+rovia capabilities --json
+rovia import --stdin --json
 rovia list
 rovia remove <node-id>
-rovia subscription-add <name> <url>
+rovia subscription-add --stdin --json
 rovia subscription-list
 rovia subscription-refresh [subscription-id]
 rovia subscription-remove <subscription-id>
@@ -82,65 +88,96 @@ rovia probe
 rovia rank
 rovia check-config <node-id>
 rovia connect <node-id>
-rovia connect-auto
+rovia connect-auto [--stable]
 rovia status
 rovia speed-test
 rovia diagnose
 rovia network-diagnose [host] [port]
 rovia history
 rovia export-diagnostics [output.zip]
-rovia disconnect
+rovia disconnect --wait --json
 ```
 
-`import` accepts VLESS, Trojan, VMess and Shadowsocks links. Share links and
-subscription URLs can contain secrets. Command arguments may appear in shell
-history. For interactive use, paste the value into the masked Desktop dialog.
-`check-config` and `xhttp-profiles` print sensitive configuration or share links.
-Keep their output out of AI conversations, issue reports and shared terminals.
+`import` accepts VLESS, Trojan, VMess and Shadowsocks links. Pipe one line
+from a trusted local source for the two `--stdin` commands above. The JSON
+subscription command requires HTTPS. Use the masked Desktop dialog for
+interactive entry. Command arguments can appear in process lists and shell
+history. `check-config` and `xhttp-profiles` withhold sensitive output by
+default. Use `--reveal` only in a private interactive terminal.
 
-`connect` starts a detached runtime host that owns the compatible proxy core and exposes a local proxy at
-`127.0.0.1:2080` by default. It verifies real HTTP egress before changing the
-Windows system proxy. The runtime remains active after the invoking CLI or Desktop
-window exits. Use `disconnect` for an orderly shutdown;
-the exact previous system proxy configuration is then restored.
+### Developer tools and automation
+
+Preview one task, then run it with the child's streams and exit code intact.
+Replace the sample client with an installed executable. Inspect or stop a
+running task from a second terminal.
+
+```text
+rovia run --profile auto --dry-run --json -- ai-client chat
+rovia run --profile auto -- ai-client chat
+rovia sessions --json
+rovia status --session <task-id> --json
+rovia disconnect --session <task-id> --wait --json
+```
+
+The [task launcher](docs/TASK-SESSIONS.md) sets proxy variables only for
+the child and its descendants. Clients can ignore them or open direct
+sockets. A running task stays on its chosen route. The shared host has
+separate controls. Use `rovia mcp --stdio` for the four read-only queries
+documented in the [JSON and MCP reference](docs/AGENT-API.md).
+
+### Shared connections
+
+`connect` starts a detached runtime host that manages the proxy core and
+exposes a local proxy at `127.0.0.1:2080` by default. It verifies HTTP egress
+before changing the Windows system proxy. The runtime remains active after
+the invoking CLI or Desktop window exits. Use `disconnect --wait --json`
+for an orderly shutdown.
+Rovia restores its saved settings when the active configuration still
+matches the one it applied. It leaves subsequent external changes intact.
 Set `ROVIA_SING_BOX` to a custom executable path, `ROVIA_LISTEN_PORT` to change
 the endpoint, or `ROVIA_DATA_DIR` to relocate local state.
 
-Before connecting, `network-diagnose` checks the selected endpoint's DNS, each
-resolved IP address, TCP 443, normal TLS certificate validation, and the configured
-WebSocket upgrade when applicable. In Desktop, select a node and press **Diagnose**
-while disconnected to run the same preflight. This distinguishes a server or
-configuration failure from a network path that resets WebSocket connections.
+Use `rovia connect-auto --stable --dry-run --json` to preview the shared
+connection. Remove `--dry-run` to start it. Stable mode keeps a usable route
+when another node scores higher. A failure can still cause a switch that
+interrupts existing streams. Rovia tests the replacement and attempts to
+restore the previous route if the new one fails verification.
+
+Before connecting, `network-diagnose` checks the selected endpoint's DNS,
+each resolved address, TCP connectivity on the target port, normal TLS
+certificate validation and the configured WebSocket upgrade when applicable.
+In Desktop, select a node and press **Diagnose** while disconnected to run
+the same preflight.
 
 Set `ROVIA_MODE=tun` before connecting to enable transparent TUN capture. TUN
 normally requires an elevated Windows process and does not modify the Windows
-HTTP proxy. The default `system-proxy` mode remains safer for ordinary browsing.
+HTTP proxy. The default `system-proxy` mode requires application support.
 When Cloudflare WARP is active, Rovia requires `system-proxy` mode to avoid two
-competing TUN interfaces. This lets Rovia use the existing WARP network path without
-changing, hiding, or bypassing the underlying network policy.
+competing TUN interfaces.
 
 For TLS WebSocket nodes, startup first tries the configured hostname and then its
 currently resolved IPv4/IPv6 edge addresses. The original TLS server name and
-WebSocket `Host` are preserved, so this is normal endpoint failover rather than
-traffic concealment. It can recover when one Cloudflare edge path is unhealthy.
+WebSocket `Host` are preserved. Fallback addresses are resolved on demand.
 
 If a server exposes multiple standard transports, import each valid share link and
 add the same `rovia-fallback-group` query value to them. A manual connection tries
 the selected node first, then only the explicitly grouped alternatives. For example,
 the WebSocket and gRPC links for one service can both include
 `rovia-fallback-group=office`. Rovia accepts a candidate only after real proxied HTTP
-egress succeeds; it never guesses unsupported server transports.
+egress succeeds. It never guesses unsupported server transports.
 
 Standard sing-box HTTP transport is fully mapped, including `host`, `path`,
 `method`, `idleTimeout`, and `pingTimeout` share-link parameters. With TLS enabled,
 it uses the normal HTTP transport over TLS supported by sing-box. Client and server
-settings must match; adding `type=http` to an existing WebSocket-only link does not
-create a server endpoint and is not a guarantee that traffic will be treated as
-ordinary browser HTTPS by a managed network.
+settings must match. Adding `type=http` to a WebSocket-only link cannot
+create a corresponding HTTP endpoint on the server.
+
+### Routing and DNS policy
 
 Optional routing and DNS policy lives in `%LOCALAPPDATA%\Rovia\routing.json` (or
 under `ROVIA_DATA_DIR`). Rules are evaluated in order and deterministically mapped
-to sing-box `route`, `direct`, or `reject` actions. For example:
+to sing-box `route`, `direct`, or `reject` actions. This example sends one
+internal domain suffix directly and blocks a tracker.
 
 ```json
 {
@@ -158,22 +195,39 @@ to sing-box `route`, `direct`, or `reject` actions. For example:
 }
 ```
 
-The sing-box adapter uses the proxy for remote DNS by default. Xray does
-not apply this policy file. A matcherless rule is rejected instead of silently
-capturing all traffic.
+The sing-box adapter uses the proxy for remote DNS by default and rejects
+rules without matchers. `rovia apps set client.exe proxy --dry-run --json`
+previews an application rule. Remove `--dry-run` to save it to
+`applications.json` for the next connection. Rules in `routing.json` take
+precedence. Xray rejects TUN, a present `routing.json` or saved application
+rules because it cannot apply those policies.
 
-`speed-test` warms the proxy connection, reports the median of three application
-latency samples, and streams at most 512 KB for up to 3 seconds to estimate download throughput. It is
-manual by design so periodic route monitoring does not consume significant data.
+The separate Windows guard is a persistent firewall rule for an absolute
+executable path across Windows users. **Disconnecting does not remove it.**
+Review [guard scope, confirmation and recovery](docs/AI-CLI.md#application-rules-and-windows-guard)
+before enabling the rule.
+
+### Diagnostics
+
+[Service timing](docs/SERVICE-DIAGNOSTICS.md) measures configured HTTPS
+health endpoints and short stream samples. [Privacy checks](docs/PRIVACY-CHECKS.md)
+inspect configuration locally with `rovia privacy --json`. Add `--test`
+only after reviewing the configured responders and system-path permissions.
+
+`speed-test` warms the proxy connection, reports the median of three
+application latency samples and downloads a sample of up to 512 KiB.
+Periodic monitoring does not run this throughput test.
 
 `history` shows the newest bounded health samples and route changes, including
 whether a switch was caused by failure or by a score improvement large enough to
 cross the configured hysteresis threshold. The same latest switch reason appears
-in Desktop runtime status.
+in Desktop runtime status. The JSON history omits free-text reasons.
+
+### Backend provisioning
 
 VLESS XHTTP nodes use a verified official Xray binary because sing-box does not
-support that transport. Run `rovia xhttp-profiles <node-id>` to generate Default,
-LongStream, and explicit WS fallback links. See [docs/XHTTP-STABILITY.md](docs/XHTTP-STABILITY.md)
+support that transport. Run `rovia xhttp-profiles <node-id>` to inspect
+available profiles. See [docs/XHTTP-STABILITY.md](docs/XHTTP-STABILITY.md)
 for parameter boundaries, validation, rollback, and the Worker-side work that must
 remain in the EdgeTunnel repository.
 
@@ -185,7 +239,7 @@ available as an explicit override.
 
 ## Desktop
 
-Build and launch the lightweight desktop shell after building the solution:
+After building the solution, launch Desktop from the repository root.
 
 ```text
 dotnet run --project src/Rovia.Desktop --configuration Release
@@ -196,6 +250,16 @@ honors `ROVIA_DATA_DIR`. Use **Ctrl+F** to filter routes by name, protocol or
 endpoint. Select **Automatic** to favor stability, or choose a route and
 press **Connect**. The session panel shows the live route even when a different
 item is selected. Closing the window leaves the host running.
+
+Enable **Stable session** with **Automatic** to defer score-only route changes.
+Open **Network tools** for additional controls.
+
+| Panel | What it controls |
+| --- | --- |
+| **Task sessions** | Inspect and stop an individual foreground session. |
+| **App routing** | Assign proxy, direct or block by executable name for the next sing-box connection. |
+| **Kill switch** | Inspect and manage the persistent Windows guard for one executable path. |
+| **Privacy & timing** | Review diagnostic paths and service response measurements. |
 
 **Test latency** checks TCP reachability per node. **Speed test** separately
 measures latency and throughput through the active connection. Status and
@@ -211,18 +275,16 @@ valid entries. Manage saved providers with the `subscription-*` commands.
 
 ## Current status
 
-Rovia is a functional Core, runtime, CLI, and Desktop prototype. sing-box supports
-the implemented VLESS, Trojan, VMess, and Shadowsocks models. Health checks measure TCP
-reachability for ranking, while connection activation separately verifies HTTP
-egress. The detached runtime host monitors routes every 30 seconds, refreshes due
-subscriptions, detects repeated backend exits, and applies policy-controlled
-switching. Network address/availability changes trigger immediate re-evaluation,
-and one unavailable provider does not block other due subscription refreshes. The
-host is not yet registered as an operating-system service or startup task.
+Health checks measure TCP reachability for ranking. Connection activation
+separately verifies HTTP egress. The automatic host monitors routes every
+30 seconds, refreshes due subscriptions and detects backend exits.
+Network address and availability changes trigger immediate reevaluation.
+One unavailable provider does not block other due subscription refreshes.
+The host runs as a user process without startup registration.
 
-TUN configuration is opt-in and validated against sing-box, but requires an
-elevated Windows process for real traffic capture. Mobile platform VPN bridges,
-Hysteria2/TUIC parsing and per-task agent sessions remain future milestones.
+TUN configuration is opt-in. Elevated TUN coverage, crash recovery across
+real network changes and sleep/resume behavior require separate validation.
+This repository has no mobile VPN bridge or Hysteria2/TUIC parser.
 
 Node credentials and saved subscription URLs use Windows DPAPI for the
 current user. Legacy subscription URLs are replaced with source IDs in node
@@ -232,11 +294,11 @@ Older versions cannot read protected provider URLs.
 
 Generated proxy-core configs are removed after disconnect and during
 interrupted-session recovery. Node labels, hosts and other metadata can
-remain readable. Inspect diagnostic archives before sharing, including logs
-and runtime messages. System proxy mode covers applications that respect
-those settings. Real TUN and leak testing remain open.
+remain readable. Diagnostic archives contain selected runtime fields and
+event counts. Inspect them before sharing. A successful probe describes only
+the path tested and cannot establish application-wide traffic coverage.
 
 ## Non-goals
 
-Rovia is not a VPN protocol, proxy server, complete GUI client, or replacement
-for protocol implementations provided by sing-box or similar backends.
+Rovia delegates proxy protocols and transport to existing backends. It
+does not provide its own VPN service or relay infrastructure.
