@@ -24,6 +24,7 @@ internal static partial class RoviaCli
                         break;
                     case "--wait" when command == "disconnect": break;
                     case "--json": break;
+                    case "--cleanup" when command == "sessions": break;
                     case "--timeout-ms" when i + 1 < args.Length:
                         timeout = TaskLaunch.ParseTimeout(args[++i]);
                         break;
@@ -35,6 +36,15 @@ internal static partial class RoviaCli
             using CancellationTokenSource deadline = new(timeout);
             if (command == "sessions")
             {
+                if (flags.Contains("--cleanup"))
+                {
+                    TaskCleanupResult sweep = store.CleanupStale(deadline.Token);
+                    if (json)
+                        return WriteAgentResult(command, sweep, operationId: operationId,
+                            errorCode: sweep.Failed > 0 ? "session_cleanup_failed" : null);
+                    Console.WriteLine($"Removed {sweep.Removed}, live {sweep.Live}, skipped {sweep.Skipped}, failed {sweep.Failed}.");
+                    return sweep.Failed == 0 ? 0 : 2;
+                }
                 TaskSessionInfo[] sessions = store.Active(deadline.Token).OrderBy(s => s.CreatedAt).ToArray();
                 if (json)
                     return WriteAgentResult(command, new { sessions = sessions.Select(SessionView).ToArray() },

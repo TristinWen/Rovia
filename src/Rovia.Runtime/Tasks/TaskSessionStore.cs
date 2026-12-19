@@ -47,6 +47,9 @@ public sealed record TaskSessionInfo(string Id, TaskProcess Owner, DateTimeOffse
     public string State => Stopping ? "stopping" : Route is null ? "starting" : "running";
 }
 
+/// <summary>Session counts only. Private paths and process details stay local.</summary>
+public sealed record TaskCleanupResult(int Removed, int Live, int Skipped, int Failed);
+
 /// <summary>Discovers user-owned task launchers and stops them through their own local control pipes.</summary>
 public sealed class TaskSessionStore(string dataDirectory)
 {
@@ -115,7 +118,7 @@ public sealed class TaskSessionStore(string dataDirectory)
         catch (DirectoryNotFoundException) { }
     }
 
-    private TaskSessionInfo? Read(string id)
+    private TaskSessionInfo? Read(string id, bool requireCanonical = false)
     {
         string path = StatePath(id);
         try
@@ -129,6 +132,17 @@ public sealed class TaskSessionStore(string dataDirectory)
             if (info is null || info.Id != id || info.Owner is null || info.Owner.Id <= 0 || info.Owner.StartedUtcTicks <= 0 ||
                 info.Route is { Port: < 1 or > 65535 })
                 throw new TaskRouteException("session_unavailable");
+            if (requireCanonical)
+            {
+                // Only the exact format written by Save is eligible for bulk removal.
+                // Preserve unknown fields, duplicate keys and markers from other versions.
+                byte[] expected = JsonSerializer.SerializeToUtf8Bytes(info);
+                if (stream.Length != expected.Length) return null;
+                stream.Position = 0;
+                byte[] actual = new byte[expected.Length];
+                stream.ReadExactly(actual);
+                if (!expected.AsSpan().SequenceEqual(actual)) return null;
+            }
             return info;
         }
         catch (FileNotFoundException) { return null; }
@@ -162,6 +176,86 @@ public sealed class TaskSessionStore(string dataDirectory)
             if (info is not null)
                 yield return info;
         }
+    }
+
+    /// <summary>Explicit orphan sweep. Never signals a process, contacts a listener or deletes recursively.</summary>
+    public TaskCleanupResult CleanupStale(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        RejectLinkedAncestors(_root);
+        if (!Directory.Exists(_root))
+            return new(0, 0, 0, 0);
+
+        int removed = 0, live = 0, skipped = 0, failed = 0;
+        foreach (string directory in Directory.EnumerateDirectories(_root))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string id = Path.GetFileName(directory);
+            if (!ValidId(id)) continue;
+            try
+            {
+                TaskSessionInfo? info = Read(id, requireCanonical: true);
+                if (info is null || info.CreatedAt == default || info.Owner.StartedUtcTicks > info.CreatedAt.UtcTicks ||
+                    info.CreatedAt > DateTimeOffset.UtcNow)
+                {
+                    skipped++;
+                    continue;
+                }
+                if (IsLive(info.Owner) || IsLive(info.Route?.Transport) || IsLive(info.Route?.Child))
+                {
+                    live++;
+                    continue;
+                }
+
+                RejectLinkedAncestors(directory);
+                RejectLink(Path.Combine(directory, "sing-box.json"));
+                RejectLink(Path.Combine(directory, "xray.json"));
+                if (Read(id, requireCanonical: true) != info)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                Remove(id);
+                if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+                    Directory.Delete(directory);
+                removed++;
+            }
+            catch (TaskRouteException ex) when (ex.Code == "cleanup_failed") { failed++; }
+            catch (Exception ex) when (ex is JsonException or TaskRouteException or System.ComponentModel.Win32Exception
+                or InvalidOperationException or NotSupportedException)
+            {
+                // Incomplete markers, links and unverifiable process identities must survive the sweep.
+                skipped++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed++; }
+        }
+        return new(removed, live, skipped, failed);
+    }
+
+    private static bool IsLive(TaskProcess? identity)
+    {
+        if (identity is null) return false;
+        if (identity.Id < 1 || identity.StartedUtcTicks < 1 || identity.StartedUtcTicks > DateTimeOffset.UtcNow.UtcTicks)
+            throw new TaskRouteException("session_unavailable");
+        Process process;
+        try { process = Process.GetProcessById(identity.Id); }
+        catch (ArgumentException) { return false; }
+        using (process)
+        {
+            if (process.HasExited) return false;
+            // Subsecond precision varies by platform. Prefer retaining a questionable match.
+            long delta = TaskProcess.Capture(process).StartedUtcTicks - identity.StartedUtcTicks;
+            return delta < TimeSpan.TicksPerSecond;
+        }
+    }
+
+    private static void RejectLinkedAncestors(string path)
+    {
+        string? parent = Path.GetDirectoryName(path);
+        if (parent is not null) RejectLinkedAncestors(parent);
+        RejectLink(path);
     }
 
     public async Task<bool> DisconnectAsync(string id, bool wait, CancellationToken cancellationToken)

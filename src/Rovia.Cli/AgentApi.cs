@@ -36,6 +36,7 @@ internal static partial class RoviaCli
         "launch_failed" => new(code, "Cannot start the requested client.", false),
         "invalid_endpoint" => new(code, "Loopback proxy endpoint required.", false),
         "session_not_found" => new(code, "Task session not found.", false),
+        "session_cleanup_failed" => new(code, "Close files held by stale tasks, then retry sessions --cleanup --json.", true),
         "cleanup_failed" => new(code, "Close files held by the task, then retry disconnect --session <id> --wait.", true),
         "session_unavailable" => new(code, "Unable to contact this task.", false),
         "target_not_configured" => new(code, "Configure a named HTTPS target.", false),

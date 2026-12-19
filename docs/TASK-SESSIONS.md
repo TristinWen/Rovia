@@ -45,6 +45,12 @@ the command is safe. If a launcher crashes during startup, use the same
 `disconnect --session <id> --wait` command to remove leftover generated
 configuration from its private directory.
 
+If the interrupted launcher never printed an ID, run `rovia sessions --cleanup --json`.
+This explicit sweep removes recognized stale markers and their temporary
+backend configs. It skips live processes, linked paths and unknown records.
+A nonzero `failed` count means cleanup should be retried after closing any
+open files. Ordinary `sessions` remains read-only.
+
 On Windows each foreground launcher enters a separate job before starting
 the backend or client. Job creation failure prevents launch. Killing a
 synthetic launcher in the Windows fixture closed its child listener while
