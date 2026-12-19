@@ -28,7 +28,7 @@ rovia history --json --operation-id 5af6b464b6b5479d957fd7cdf4a067e2
 | `status` | Reads local runtime status without starting a measurement. |
 | `history` | Returns the latest 20 route changes and 20 health samples without free-text reasons. |
 | `probe`, `rank` | Actively probe configured routes. Ranking includes scores and measured health. |
-| `diagnose` | The default check performs system DNS lookups and HTTP requests through the active local proxy. General reachability does not establish AI service availability. |
+| `diagnose` | The default check sends parallel HTTPS requests through the active loopback proxy. It skips local DNS inspection (`dnsProbe=skipped`, `dnsResolved=null`). Use `network-diagnose` for an explicit local resolver and connectivity check. |
 | `speed-test` | Measures latency and download throughput through the active route. |
 | `connect <node-id>`, `connect-auto` | Start the detached host. These can change Windows proxy settings or routes. |
 | `disconnect` | Requests shutdown. Add `--wait` to wait up to 15 seconds for the acknowledged host and backend processes to exit. An already stopped host succeeds. |

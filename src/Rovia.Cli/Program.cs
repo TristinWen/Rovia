@@ -502,12 +502,14 @@ internal static partial class RoviaCli
 
     private static async Task<int> DiagnoseAsync(string dataDirectory)
     {
-        RuntimeState? state = new RuntimeStateStore(Path.Combine(dataDirectory, "runtime-state.json")).Read();
-        if (state is not { IsRunning: true } || !Uri.TryCreate(state.LocalEndpoint, UriKind.Absolute, out Uri? endpoint))
-            throw new InvalidOperationException("Rovia is not connected.");
-        IReadOnlyList<DiagnosticTargetResult> results = await new MultiTargetDiagnostic(new HttpEgressProbe()).RunAsync(endpoint);
+        RuntimeState? state = await DiagnosticStateAsync(dataDirectory);
+        if (state is null)
+            throw new InvalidOperationException("A stable local Rovia proxy is required.");
+        var results = await new MultiTargetDiagnostic(DiagnosticHttp.ReachabilityProbe()).RunAsync(new(state.LocalEndpoint!));
+        if (!state.SameMeasurementRoute(await DiagnosticStateAsync(dataDirectory)))
+            throw new InvalidOperationException("The route changed during the check.");
         foreach (DiagnosticTargetResult result in results)
-            Console.WriteLine($"{result.Target.Host}\tdns={(result.DnsResolved ? "ok" : "failed")}\tegress={(result.Egress.Success ? "ok" : result.Egress.FailureKind.ToString().ToLowerInvariant())}\t{result.Egress.Duration.TotalMilliseconds:0} ms");
+            Console.WriteLine($"{result.Target.Host}\tdns=skipped\tegress={(result.Egress.Success ? "ok" : result.Egress.FailureKind.ToString().ToLowerInvariant())}\t{result.Egress.Duration.TotalMilliseconds:0} ms");
         return results.Any(result => result.Egress.Success) ? 0 : 2;
     }
 

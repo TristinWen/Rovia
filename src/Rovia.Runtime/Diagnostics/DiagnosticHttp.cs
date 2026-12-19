@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using Rovia.Core.Health;
 
 [assembly: InternalsVisibleTo("Rovia.Runtime.Tests")]
 
@@ -11,9 +12,12 @@ namespace Rovia.Runtime.Diagnostics;
 public static class DiagnosticHttp
 {
     public static bool IsProxy(Uri? proxy) =>
-        proxy is { IsAbsoluteUri: true, Scheme: "http" or "socks5", Port: > 0 } &&
+        proxy is { IsAbsoluteUri: true, Scheme: "http" or "https" or "socks5", Port: > 0 } &&
         proxy.UserInfo.Length == 0 && proxy.PathAndQuery == "/" && proxy.Fragment.Length == 0 &&
         IPAddress.TryParse(proxy.IdnHost, out IPAddress? address) && IPAddress.IsLoopback(address);
+
+    public static HttpEgressProbe ReachabilityProbe() =>
+        new(TimeSpan.FromSeconds(10), proxy => ThroughProxy(proxy));
 
     internal static bool IsService(Uri? target) =>
         target is { IsAbsoluteUri: true, Scheme: "https", Port: 443, HostNameType: UriHostNameType.Dns } &&

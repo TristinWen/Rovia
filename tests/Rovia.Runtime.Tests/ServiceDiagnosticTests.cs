@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Rovia.Core.Health;
 using Rovia.Runtime.Diagnostics;
 
 namespace Rovia.Runtime.Tests;
@@ -69,6 +70,54 @@ public sealed class ServiceDiagnosticTests
         Assert.NotNull(result.ConnectMs);
         Assert.False(result.SampleComplete);
         Assert.Null(result.FirstByteMs);
+    }
+
+    [Theory]
+    [InlineData("http")]
+    [InlineData("https")]
+    [InlineData("socks5")]
+    public async Task DefaultDiagnosticsUseTheLoopbackProxyAndNeverResolveAHostLocally(string scheme)
+    {
+        using TcpListener proxy = new(IPAddress.Loopback, 0);
+        proxy.Start();
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+        var diagnostic = new MultiTargetDiagnostic(DiagnosticHttp.ReachabilityProbe(), [Target]);
+        var run = diagnostic.RunAsync(new Uri($"{scheme}://{proxy.LocalEndpoint}"), timeout.Token);
+        using (TcpClient connection = await proxy.AcceptTcpClientAsync(timeout.Token))
+        {
+            NetworkStream socket = connection.GetStream();
+            if (scheme == "http")
+            {
+                using StreamReader reader = new(socket, leaveOpen: true);
+                Assert.Equal("CONNECT inference.example.org:443 HTTP/1.1", await reader.ReadLineAsync(timeout.Token));
+                while (await reader.ReadLineAsync(timeout.Token) is { Length: > 0 }) { }
+                await socket.WriteAsync("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), timeout.Token);
+            }
+            else if (scheme == "https")
+            {
+                byte[] header = new byte[1];
+                await socket.ReadExactlyAsync(header, timeout.Token);
+                Assert.Equal(22, header[0]); // TLS handshake, never a plaintext CONNECT.
+            }
+            else
+            {
+                byte[] greeting = new byte[3];
+                await socket.ReadExactlyAsync(greeting, timeout.Token);
+                await socket.WriteAsync(new byte[] { 5, 0 }, timeout.Token);
+                byte[] request = new byte[5];
+                await socket.ReadExactlyAsync(request, timeout.Token);
+                Assert.Equal(3, request[3]); // SOCKS5 domain name, no locally resolved IP.
+                byte[] host = new byte[request[4]];
+                await socket.ReadExactlyAsync(host, timeout.Token);
+                Assert.Equal(Target.Host, Encoding.ASCII.GetString(host));
+                await socket.WriteAsync(new byte[] { 5, 4, 0, 1, 0, 0, 0, 0, 0, 0 }, timeout.Token);
+            }
+        }
+        proxy.Stop();
+        var result = Assert.Single(await run);
+        Assert.False(result.Egress.Success);
+        Assert.Null(result.DnsResolved);
+        Assert.Empty(result.Addresses);
     }
 
     [Theory]

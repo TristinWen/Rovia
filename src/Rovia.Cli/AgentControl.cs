@@ -1,10 +1,10 @@
 using System.Diagnostics;
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Rovia.Core.Health;
 using Rovia.Core.Models;
 using Rovia.Runtime.Runtime;
+using Rovia.Runtime.Diagnostics;
 
 internal static partial class RoviaCli
 {
@@ -75,7 +75,7 @@ internal static partial class RoviaCli
         if (operation == "status")
             return AgentStatus(operation, active);
         if (operation == "diagnose")
-            return await AgentDiagnoseAsync(active);
+            return await AgentDiagnoseAsync(active, control);
         if (operation == "speed-test")
         {
             RuntimeState measured = await control.SendAsync("speed-test", TimeSpan.FromSeconds(30));
@@ -122,19 +122,20 @@ internal static partial class RoviaCli
         catch (ArgumentException) { /* The process already exited. */ }
     }
 
-    private static async Task<AgentReply> AgentDiagnoseAsync(RuntimeState state)
+    private static async Task<AgentReply> AgentDiagnoseAsync(RuntimeState state, RuntimeControlClient control)
     {
-        if (!Uri.TryCreate(state.LocalEndpoint, UriKind.Absolute, out Uri? endpoint) ||
-            endpoint.Scheme is not ("socks5" or "http") || !IPAddress.TryParse(endpoint.Host, out IPAddress? address) ||
-            !IPAddress.IsLoopback(address) || endpoint.UserInfo.Length != 0 ||
-            endpoint.PathAndQuery is not ("" or "/") || endpoint.Fragment.Length != 0)
+        if (state.Switching)
+            return AgentResult("diagnose", errorCode: "route_changed");
+        if (!Uri.TryCreate(state.LocalEndpoint, UriKind.Absolute, out Uri? endpoint) || !DiagnosticHttp.IsProxy(endpoint))
             return AgentResult("diagnose", errorCode: "invalid_configuration");
 
-        IReadOnlyList<DiagnosticTargetResult> results = await new MultiTargetDiagnostic(new HttpEgressProbe()).RunAsync(endpoint);
+        IReadOnlyList<DiagnosticTargetResult> results = await new MultiTargetDiagnostic(DiagnosticHttp.ReachabilityProbe()).RunAsync(endpoint);
+        if (!state.SameMeasurementRoute(await control.SendAsync("status")))
+            return AgentResult("diagnose", errorCode: "route_changed");
         int succeeded = results.Count(target => target.Egress.Success);
         return AgentResult("diagnose", new
         {
-            dnsProbe = "system",
+            dnsProbe = "skipped",
             targets = results.Select((target, index) => new
             {
                 index, target.DnsResolved, target.Egress.Success, target.Egress.StatusCode,
