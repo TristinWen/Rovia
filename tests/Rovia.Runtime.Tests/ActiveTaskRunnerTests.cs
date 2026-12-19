@@ -37,6 +37,23 @@ public sealed class ActiveTaskRunnerTests
         Assert.Equal(1, publications);
     }
 
+    [Fact]
+    public async Task RouteLostBeforeFirstPollInvalidatesAnOtherwiseSuccessfulExit()
+    {
+        bool current = true;
+        int launches = 0;
+        var error = await Assert.ThrowsAsync<TaskRouteException>(() => ActiveTaskRunner.RunAsync(
+            Command("exit 0", "exit 0"), Route, _ => Task.FromResult(current), default, default, route =>
+            {
+                current = false;
+                // Have the client exit before the timer starts, independent of shell startup speed.
+                using Process? child = route.Child?.Open();
+                if (child is not null) Assert.True(child.WaitForExit(10_000));
+            }, () => launches++));
+        Assert.Equal("route_changed", error.Code);
+        Assert.Equal(1, launches);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

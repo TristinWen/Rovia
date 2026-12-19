@@ -36,7 +36,8 @@ public sealed class ActiveTaskRunner
                 if (!exited.IsCompleted) await RequireCurrentAsync(stillCurrent, lifetime);
             }
             await exited;
-            lifetime.ThrowIfCancellationRequested();
+            // A short task may exit before the first tick, or lose its route after the last one.
+            await RequireCurrentAsync(stillCurrent, lifetime);
             return child.ExitCode;
         }
         finally
