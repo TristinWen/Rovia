@@ -4,6 +4,27 @@ using System.Net.Sockets;
 using Rovia.Platform.Windows.Security;
 using Rovia.Runtime.Tasks;
 
+if (args is ["hold-detached"])
+{
+    await Task.Delay(TimeSpan.FromSeconds(8));
+    return 0;
+}
+
+if (args is ["detach"])
+{
+    DetachedHostHandles.ProtectLauncherStreams();
+    ProcessStartInfo detached = new("dotnet")
+    {
+        UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
+        RedirectStandardError = true, CreateNoWindow = true
+    };
+    detached.ArgumentList.Add(typeof(Program).Assembly.Location);
+    detached.ArgumentList.Add("hold-detached");
+    using var peer = Process.Start(detached)!;
+    Console.WriteLine(peer.Id);
+    return 0;
+}
+
 // The transport fixture emits only booleans and accepts connections on the loopback interface.
 if (args is ["run", "-c", string path])
 {

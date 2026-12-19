@@ -6,6 +6,36 @@ namespace Rovia.Platform.Windows.Tests;
 /// <summary>Checks isolated Windows job containment and current-user task control with synthetic launchers.</summary>
 public sealed class TaskSessionProcessTests
 {
+    [Fact]
+    public async Task LauncherOutputReachesEofWhileDetachedDescendantIsAlive()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var start = new ProcessStartInfo("dotnet")
+        {
+            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
+            RedirectStandardError = true, CreateNoWindow = true
+        };
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Rovia.TaskFixture.dll"));
+        start.ArgumentList.Add("detach");
+        using var launcher = Process.Start(start)!;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        int pid = int.Parse((await launcher.StandardOutput.ReadLineAsync(deadline.Token))!);
+        using var child = Process.GetProcessById(pid);
+        try
+        {
+            await launcher.WaitForExitAsync(deadline.Token);
+            Assert.Equal(0, launcher.ExitCode);
+            Assert.Empty(await launcher.StandardOutput.ReadToEndAsync(deadline.Token));
+            Assert.Empty(await launcher.StandardError.ReadToEndAsync(deadline.Token));
+            Assert.False(child.HasExited);
+        }
+        finally
+        {
+            if (!child.HasExited) child.Kill();
+            await child.WaitForExitAsync();
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

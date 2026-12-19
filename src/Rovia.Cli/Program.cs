@@ -229,6 +229,7 @@ internal static partial class RoviaCli
             startInfo.ArgumentList.Add(args[1]);
         DateTimeOffset deadline = DateTimeOffset.UtcNow + StartupHandoff.MaximumDuration;
         using CancellationTokenSource timeout = new(StartupHandoff.MaximumDuration);
+        DetachedHostHandles.ProtectLauncherStreams();
         using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start the Rovia background host.");
         Task<string> errors = process.StandardError.ReadToEndAsync();
         RuntimeStateStore store = new(Path.Combine(dataDirectory, "runtime-state.json"));
