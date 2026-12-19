@@ -77,9 +77,17 @@ internal static partial class RoviaCli
     private static object AgentCapabilities() => new
     {
         mcp = new { transport = "stdio", readOnly = true, tools = McpTools.Select(tool => tool.Name).ToArray() },
-        operations = AgentOperations.Concat(["receipts", "preflight", "apps", "guard", "privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
+        operations = AgentOperations.Concat(["workloads", "receipts", "preflight", "apps", "guard", "privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
         dryRun = new[] { "preflight", "apps", "guard", "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
         wait = new[] { "disconnect" },
+        workload = new
+        {
+            version = 1, maxDependencies = 6, maxCandidates = Rovia.Runtime.Tasks.WorkloadGate.CandidateLimit,
+            maxReceipts = Rovia.Runtime.Tasks.WorkloadHistory.Limit, simulationAuthorizesLaunch = false,
+            discover = "workloads --json", describe = "workloads show <name> --json",
+            check = "preflight --profile auto --workload <name> --json",
+            launch = "run --profile auto --workload <name> -- <program>"
+        },
         desktopProtocol = RuntimeProtocol.Version,
         modes = new[]
         {

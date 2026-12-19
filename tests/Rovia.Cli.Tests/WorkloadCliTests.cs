@@ -13,6 +13,21 @@ public sealed class WorkloadCliTests
     }
 
     [Fact]
+    public async Task ExplicitDiscoveryMapsSlotsWithoutDisclosingAddresses()
+    {
+        using CliFixture cli = new();
+        Prepare(cli);
+        var list = await cli.JsonAsync(0, "workloads");
+        Assert.Equal("code", list.GetProperty("result").GetProperty("names")[0].GetString());
+        Assert.DoesNotContain("model", list.GetRawText());
+        var describe = await cli.JsonAsync(0, "workloads", "show", "code");
+        Assert.True(describe.GetProperty("result").GetProperty("targetsConfigured").GetBoolean());
+        Assert.Equal("git", describe.GetProperty("result").GetProperty("needs")[1].GetProperty("target").GetString());
+        Assert.DoesNotContain("example.org", describe.GetRawText());
+        await cli.JsonAsync(2, "workloads", "show", "../secret");
+    }
+
+    [Fact]
     public async Task BothPreviewsAreReadOnlyAndHideEndpointsAndChildArguments()
     {
         using CliFixture cli = new();
