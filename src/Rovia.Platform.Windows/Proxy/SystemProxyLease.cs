@@ -9,6 +9,9 @@ public sealed class SystemProxyLease : IDisposable
     private readonly string _snapshotPath;
     private bool _restored;
 
+    /// <summary>Retains both sides to recognize a proxy changed by the user during a session.</summary>
+    private sealed record Pending(SystemProxySnapshot Previous, SystemProxySnapshot Applied);
+
     private SystemProxyLease(ISystemProxySettings settings, string snapshotPath)
     {
         _settings     = settings;
@@ -20,8 +23,21 @@ public sealed class SystemProxyLease : IDisposable
         SystemProxySnapshot previous = settings.Read();
         string fullPath              = Path.GetFullPath(snapshotPath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-        File.WriteAllText(fullPath, JsonSerializer.Serialize(previous));
-        settings.Apply(new(true, proxyServer, "<local>", null));
+        SystemProxySnapshot applied = new(true, proxyServer, "<local>", null);
+        string temporary = $"{fullPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(new Pending(previous, applied)));
+            File.Move(temporary, fullPath, false);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        try { settings.Apply(applied); }
+        catch
+        {
+            settings.Apply(previous);
+            File.Delete(fullPath);
+            throw;
+        }
         return new(settings, fullPath);
     }
 
@@ -29,11 +45,26 @@ public sealed class SystemProxyLease : IDisposable
     {
         if (!File.Exists(snapshotPath))
             return false;
-        SystemProxySnapshot snapshot = JsonSerializer.Deserialize<SystemProxySnapshot>(File.ReadAllText(snapshotPath))
-            ?? throw new IOException("The saved system proxy snapshot is invalid.");
-        settings.Apply(snapshot);
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(snapshotPath));
+        SystemProxySnapshot current = settings.Read();
+        var root = document.RootElement;
+        bool applied;
+        if (root.TryGetProperty("Applied", out _))
+        {
+            Pending pending = root.Deserialize<Pending>() ?? throw new IOException("Invalid proxy snapshot.");
+            applied = current == pending.Applied;
+            if (applied) settings.Apply(pending.Previous ?? throw new IOException("Missing previous settings."));
+        }
+        else
+        {
+            // Older builds saved only the previous settings. Limit restoration to their loopback proxy shape.
+            SystemProxySnapshot previous = root.Deserialize<SystemProxySnapshot>() ?? throw new IOException("Invalid proxy snapshot.");
+            applied = current is { Enabled: true, Override: "<local>", AutoConfigUrl: null } &&
+                current.Server?.StartsWith("127.0.0.1:", StringComparison.Ordinal) == true;
+            if (applied) settings.Apply(previous);
+        }
         File.Delete(snapshotPath);
-        return true;
+        return applied;
     }
 
     public void Dispose()

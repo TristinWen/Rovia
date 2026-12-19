@@ -27,6 +27,33 @@ public sealed class SystemProxyLeaseTests
         }
     }
 
+    [Fact]
+    public void RestoreLeavesAnExternalProxyChangeIntactAndRetiresTheSnapshot()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rovia-{Guid.NewGuid():N}.json");
+        FakeSettings settings = new(new(false, null, null, null));
+        SystemProxySnapshot external = new(true, "127.0.0.1:5555", "<local>", null);
+        using (SystemProxyLease.Activate(settings, path, "127.0.0.1:2080"))
+        {
+            settings.Apply(external);
+            Assert.False(SystemProxyLease.RestorePending(settings, path));
+        }
+        Assert.Equal(external, settings.Current);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void InterruptedSessionRestoresOnlyOnce()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rovia-{Guid.NewGuid():N}.json");
+        FakeSettings settings = new(new(false, null, null, null));
+        using var lease = SystemProxyLease.Activate(settings, path, "127.0.0.1:2080");
+        Assert.True(SystemProxyLease.RestorePending(settings, path));
+        Assert.False(SystemProxyLease.RestorePending(settings, path));
+        Assert.False(settings.Current.Enabled);
+    }
+
+    /// <summary>In-memory replacement for the user registry.</summary>
     private sealed class FakeSettings(SystemProxySnapshot current) : ISystemProxySettings
     {
         public SystemProxySnapshot Current { get; private set; } = current;
