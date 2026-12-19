@@ -17,9 +17,17 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
 {
     public async Task<int> RunAsync(TaskLaunch launch, IEnumerable<ProxyNode> candidates,
         CancellationToken startup, CancellationToken lifetime, Action<TaskRoute>? ready = null,
-        Func<Uri, CancellationToken, Task<bool>>? accept = null, bool checkOnly = false, Action? onLaunched = null)
+        Func<Uri, CancellationToken, Task<bool>>? accept = null, bool checkOnly = false, Action? onLaunched = null,
+        WorkloadGate? workload = null)
     {
-        if (launch.DryRun || (checkOnly && accept is null))
+        // Earlier callers supplied gate.AcceptAsync as the generic callback. Give those calls
+        // the same staged publication semantics as an explicitly supplied workload.
+        if (workload is null && accept?.Target is WorkloadGate gate && accept == gate.AcceptAsync)
+        {
+            workload = gate;
+            accept = null;
+        }
+        if (launch.DryRun || (checkOnly && accept is null && workload is null) || (accept is not null && workload is not null))
             throw new TaskRouteException("invalid_arguments");
         using CancellationTokenSource preparation = CancellationTokenSource.CreateLinkedTokenSource(startup, lifetime);
         preparation.Token.ThrowIfCancellationRequested();
@@ -27,7 +35,6 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
         Uri endpoint = new($"http://127.0.0.1:{port}");
         string failure = "no_route";
         bool rejected = false;
-        bool accepted = false;
         foreach (ProxyNode node in candidates)
         {
             preparation.Token.ThrowIfCancellationRequested();
@@ -63,18 +70,13 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
             }
 
             preparation.Token.ThrowIfCancellationRequested();
-            if (accept is not null)
+            if (accept is not null || workload is not null)
             {
-                // Only a negative decision permits workload fallback. Exceptions belong to the caller.
-                bool allowed = await accept(endpoint, preparation.Token);
+                // Callback failures are terminal. A workload trial is provisional until the second
+                // status read confirms that the same backend served the entire measurement.
+                WorkloadTrial? trial = workload is null ? null : await workload.MeasureAsync(endpoint, preparation.Token);
+                bool allowed = trial?.Passed ?? await accept!(endpoint, preparation.Token);
                 preparation.Token.ThrowIfCancellationRequested();
-                if (!allowed)
-                {
-                    rejected = true;
-                    continue;
-                }
-
-                accepted = true;
                 BackendStatus current = await backend.GetStatusAsync(preparation.Token);
                 preparation.Token.ThrowIfCancellationRequested();
                 if (!current.IsRunning || current.LocalEndpoint != verified.LocalEndpoint ||
@@ -83,6 +85,13 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
                     TransportIdentity(current) != route.Transport)
                 {
                     failure = "backend_failed";
+                    continue;
+                }
+                if (trial is not null)
+                    workload!.Publish(trial, preparation.Token);
+                if (!allowed)
+                {
+                    rejected = true;
                     continue;
                 }
                 if (checkOnly)
@@ -122,7 +131,7 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
             }
         }
         preparation.Token.ThrowIfCancellationRequested();
-        throw new TaskRouteException(rejected && !accepted ? "workload_rejected" : failure);
+        throw new TaskRouteException(rejected ? "workload_rejected" : failure);
     }
 
     private static TaskProcess? TransportIdentity(BackendStatus status) =>

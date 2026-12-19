@@ -109,7 +109,7 @@ internal static partial class RoviaCli
                 {
                     startup.CancelAfter(Timeout.InfiniteTimeSpan);
                     host.Ready(route);
-                }, gate is null ? null : gate.AcceptAsync, checkOnly, onLaunched: () => launched = true);
+                }, checkOnly: checkOnly, onLaunched: () => launched = true, workload: gate);
             }
             finally
             {

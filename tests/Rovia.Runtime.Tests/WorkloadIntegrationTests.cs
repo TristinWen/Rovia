@@ -64,6 +64,63 @@ public sealed class WorkloadIntegrationTests : IDisposable, IEgressProbe
         Assert.False(File.Exists(Output));
     }
 
+    [Theory]
+    [InlineData("first", "restart")]
+    [InlineData("second", "restart")]
+    [InlineData("first", "cancel")]
+    [InlineData("second", "cancel")]
+    [InlineData("first", "fault")]
+    [InlineData("second", "fault")]
+    public async Task UnconfirmedPassOrRejection_NeverEntersAReceipt(string candidate, string interruption)
+    {
+        using CancellationTokenSource startup = new();
+        WorkloadGate gate = CreateGate(incomplete: false);
+        int confirmations = 0;
+        BackendStatus Interrupt(BackendStatus status)
+        {
+            confirmations++;
+            Assert.Empty(gate.Trials);
+            if (interruption == "fault")
+                throw new IOException("synthetic control failure");
+            if (interruption == "restart")
+                return status with { ProcessStartedUtcTicks = 123 };
+            startup.Cancel();
+            return status;
+        }
+        TaskRouteRunner runner = new(port => new Backend(this, port, Interrupt),
+            new MultiTargetEgressVerifier(this, [new Uri("https://egress.example.org/")], 1));
+        Task<int> execution = runner.RunAsync(new("auto", "never", [], TimeSpan.FromSeconds(5), false),
+            [new() { Id = candidate }], startup.Token, default, _launches.Add, checkOnly: true, workload: gate);
+        if (interruption == "cancel")
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => execution);
+        else if (interruption == "fault")
+            await Assert.ThrowsAsync<IOException>(() => execution);
+        else
+            Assert.Equal("backend_failed", (await Assert.ThrowsAsync<TaskRouteException>(() => execution)).Code);
+        Assert.Equal(1, confirmations);
+        Assert.Equal(2, _serviceChecks);
+        Assert.Empty(_launches);
+        Assert.Empty(gate.Trials);
+        Assert.Empty(RecordAndReload(gate, "unavailable").Trials);
+    }
+
+    [Fact]
+    public async Task BackendRestartOnSecondTrial_RetainsOnlyFirstVerifiedRejection()
+    {
+        WorkloadGate gate = CreateGate(incomplete: false);
+        BackendStatus Confirm(BackendStatus status) =>
+            status.NodeId == "first" ? status : status with { IsRunning = false };
+        TaskRouteRunner runner = new(port => new Backend(this, port, Confirm),
+            new MultiTargetEgressVerifier(this, [new Uri("https://egress.example.org/")], 1));
+        TaskRouteException error = await Assert.ThrowsAsync<TaskRouteException>(() => runner.RunAsync(
+            new("auto", "never", [], TimeSpan.FromSeconds(5), false), Candidates, default, default,
+            _launches.Add, gate.AcceptAsync, checkOnly: true));
+        Assert.Equal("workload_rejected", error.Code);
+        Assert.Equal(4, _serviceChecks);
+        Assert.Empty(_launches);
+        Assert.False(Assert.Single(RecordAndReload(gate, "rejected").Trials).Passed);
+    }
+
     private WorkloadReceipt RecordAndReload(WorkloadGate gate, string outcome)
     {
         WorkloadReceipt recorded = new WorkloadHistory(_root.FullName).Record(Plan, gate, outcome);
@@ -101,7 +158,7 @@ public sealed class WorkloadIntegrationTests : IDisposable, IEgressProbe
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
         TaskRouteRunner runner = new(port => new Backend(this, port),
             new MultiTargetEgressVerifier(this, [new Uri("https://egress.example.org/")], 1));
-        return await runner.RunAsync(child, Candidates, timeout.Token, timeout.Token, _launches.Add, gate.AcceptAsync);
+        return await runner.RunAsync(child, Candidates, timeout.Token, timeout.Token, _launches.Add, workload: gate);
     }
 
     Task<EgressProbeResult> IEgressProbe.ProbeAsync(Uri proxyEndpoint, Uri target, CancellationToken cancellationToken)
@@ -115,8 +172,10 @@ public sealed class WorkloadIntegrationTests : IDisposable, IEgressProbe
     public void Dispose() => _root.Delete(true);
 
     /// <summary>Identifies the active candidate while leaving all traffic simulated.</summary>
-    private sealed class Backend(WorkloadIntegrationTests owner, int port) : IProxyBackend
+    private sealed class Backend(WorkloadIntegrationTests owner, int port,
+        Func<BackendStatus, BackendStatus>? confirm = null) : IProxyBackend
     {
+        private int _reads;
         public BackendCapabilities Capabilities => throw new NotSupportedException();
         public Task StartAsync(ProxyNode node, CancellationToken cancellationToken = default)
         {
@@ -124,9 +183,12 @@ public sealed class WorkloadIntegrationTests : IDisposable, IEgressProbe
             owner._verified = null;
             return Task.CompletedTask;
         }
-        public Task<BackendStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new BackendStatus(true, null, owner._candidate, new Uri($"socks5://127.0.0.1:{port}"),
-                BackendName: owner._candidate));
+        public Task<BackendStatus> GetStatusAsync(CancellationToken cancellationToken = default)
+        {
+            BackendStatus status = new(true, null, owner._candidate, new Uri($"socks5://127.0.0.1:{port}"),
+                BackendName: owner._candidate);
+            return Task.FromResult(++_reads == 2 && confirm is not null ? confirm(status) : status);
+        }
         public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task SwitchNodeAsync(ProxyNode node, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

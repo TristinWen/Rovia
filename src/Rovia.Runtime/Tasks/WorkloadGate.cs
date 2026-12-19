@@ -41,6 +41,21 @@ public sealed class WorkloadGate
 
     public async Task<bool> AcceptAsync(Uri endpoint, CancellationToken token)
     {
+        WorkloadTrial trial = await MeasureAsync(endpoint, token);
+        return Publish(trial, token);
+    }
+
+    // A managed backend can exit while services are being sampled. Keep the trial local until
+    // the runner has revalidated its identity, including for a negative workload decision.
+    internal bool Publish(WorkloadTrial trial, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        _trials.Add(trial);
+        return trial.Passed;
+    }
+
+    internal async Task<WorkloadTrial> MeasureAsync(Uri endpoint, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
         if (!DiagnosticHttp.IsProxy(endpoint) || _trials.Count >= CandidateLimit)
             throw new TaskRouteException("invalid_endpoint");
@@ -67,8 +82,6 @@ public sealed class WorkloadGate
         token.ThrowIfCancellationRequested();
         if (timeout.IsCancellationRequested || Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(32))
             throw new TaskRouteException("timeout");
-        WorkloadTrial trial = new(WorkloadEvaluator.Evaluate(_plan, samples));
-        _trials.Add(trial);
-        return trial.Passed;
+        return new WorkloadTrial(WorkloadEvaluator.Evaluate(_plan, samples));
     }
 }
