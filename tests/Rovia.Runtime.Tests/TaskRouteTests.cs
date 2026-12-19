@@ -29,6 +29,31 @@ public sealed class TaskLaunchIdentityTests
     public void MatchesOnlyStandaloneCodexFileNames(string path, bool expected) =>
         Assert.Equal(expected, TaskLaunch.IsCodex(path));
 
+    private sealed class TemporaryCodexHome : IDisposable
+    {
+        private readonly string? _saved = Environment.GetEnvironmentVariable("CODEX_HOME");
+        public string PathName { get; } = Directory.CreateTempSubdirectory().FullName;
+        public TemporaryCodexHome() => Environment.SetEnvironmentVariable("CODEX_HOME", PathName);
+
+        public void Dispose()
+        {
+            Environment.SetEnvironmentVariable("CODEX_HOME", _saved);
+            Directory.Delete(PathName, true);
+        }
+    }
+
+    [Fact]
+    public void ChangedCodexHomeIsCheckedAtChildCreation()
+    {
+        using var home = new TemporaryCodexHome();
+        var launch = TaskLaunch.Parse(["run", "--profile", "work", "--", "codex.exe"]);
+        Assert.False(CodexProxySettings.Conflicts(null));
+        File.WriteAllText(Path.Combine(home.PathName, ".env"), "HTTP_PROXY=http://127.0.0.1:2080");
+        launch.CreateChild(new Uri("http://127.0.0.1:2080"));
+        Assert.Equal("codex_proxy_mismatch", Assert.Throws<TaskRouteException>(
+            () => launch.CreateChild(new Uri("http://127.0.0.1:2081"))).Code);
+    }
+
     [Fact]
     public void CodexDropsOnlyDesktopIdentityHintsOnWindows()
     {
@@ -36,6 +61,7 @@ public sealed class TaskLaunchIdentityTests
         const string family = "CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY";
         const string policy = "CODEX_SANDBOX_NETWORK_DISABLED";
         const string token = "CODEX_TEST_TOKEN";
+        using var home = new TemporaryCodexHome();
         string[] keys = [core, family, policy, token];
         var saved = keys.ToDictionary(k => k, k => Environment.GetEnvironmentVariable(k));
         try

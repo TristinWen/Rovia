@@ -36,8 +36,11 @@ internal static partial class RoviaCli
             WorkloadGate? gate = request.Gate;
             startup.CancelAfter(launch.Timeout);
             var shared = request.Active ? await SharedStateAsync(dataDirectory, startup.Token) : null;
-            bool codexConflict = !checkOnly && !request.Active && TaskLaunch.IsCodex(launch.Executable) && SystemProxyPresent();
-            if (codexConflict && !launch.DryRun) throw new TaskRouteException("system_proxy_mismatch");
+            bool codex = !checkOnly && TaskLaunch.IsCodex(launch.Executable);
+            bool systemConflict = codex && !request.Active && SystemProxyPresent();
+            bool pinned = codex && CodexProxySettings.Conflicts(shared is null ? null : new Uri(shared.LocalEndpoint!).Port);
+            string? conflict = pinned ? "codex_proxy_mismatch" : systemConflict ? "system_proxy_mismatch" : null;
+            if (conflict is not null && !launch.DryRun) throw new TaskRouteException(conflict);
             string path = Path.Combine(dataDirectory, "nodes.json");
             string routingPath = Path.Combine(dataDirectory, "routing.json");
             SingBoxOptions routing = CreateOptions(dataDirectory);
@@ -56,12 +59,13 @@ internal static partial class RoviaCli
                 var plan = new
                 {
                     mode = request.Active ? "shared" : checkOnly ? "preflight" : "task",
-                    systemProxyConflict = codexConflict,
-                    launchAllowed = !codexConflict,
+                    systemProxyConflict = systemConflict,
+                    codexProxyConflict = pinned,
+                    launchAllowed = conflict is null,
                     changesSystemProxy = false,
                     workload = request.Plan?.Needs.Select((n, slot) => new { slot, n.FirstByteMs, n.MaxGapMs }),
                     candidateLimit = request.Active ? 1 : gate is null ? candidates.Length : Math.Min(candidates.Length, WorkloadGate.CandidateLimit),
-                    launchesChild = !checkOnly,
+                    launchesChild = !checkOnly && conflict is null,
                     savesReceipt = gate is not null && !request.SkipHistory,
                     affectedApplications = checkOnly ? [] : new[] { "specified child and its proxy-aware descendants" },
                     backend = request.Active ? [shared!.BackendName] : candidates.Select(n => TaskLaunch.UsesXray(n) ? "Xray" : "sing-box").Distinct().ToArray(),
@@ -76,7 +80,7 @@ internal static partial class RoviaCli
                 };
                 if (json)
                     return WriteAgentResult(operation, plan, operationId: operationId, state: "planned");
-                if (codexConflict) Console.WriteLine(AgentFailure("system_proxy_mismatch").Message);
+                if (conflict is not null) Console.WriteLine(AgentFailure(conflict).Message);
                 Console.WriteLine($"Child only via {string.Join(" / ", plan.backend)}. {plan.dnsPolicy} {plan.coverage}");
                 Console.WriteLine($"Permissions: {string.Join(", ", plan.requiredPermissions)}. {plan.undo}");
                 return 0;

@@ -84,6 +84,9 @@ public sealed record TaskLaunch(string Profile, string Executable, string[] Argu
     {
         if (endpoint.Scheme != "http" || endpoint.Host != "127.0.0.1" || !string.IsNullOrEmpty(endpoint.UserInfo))
             throw new TaskRouteException("invalid_endpoint");
+        // A workload check can take seconds. Recheck overrides against the actual port just before launch.
+        if (IsCodex(Executable) && CodexProxySettings.Conflicts(endpoint.Port))
+            throw new TaskRouteException("codex_proxy_mismatch");
         ProcessStartInfo start = new(Executable) { UseShellExecute = false };
         foreach (string argument in Arguments)
             start.ArgumentList.Add(argument);

@@ -49,6 +49,7 @@ internal sealed class CliFixture : IDisposable
         foreach (string arg in args)
             start.ArgumentList.Add(arg);
         start.Environment["ROVIA_DATA_DIR"] = DirectoryPath;
+        start.Environment["CODEX_HOME"] = DirectoryPath;
         start.Environment["ROVIA_MODE"] = TrafficMode;
         start.Environment["LANG"] = "de_DE.UTF-8";
         return Process.Start(start)!;

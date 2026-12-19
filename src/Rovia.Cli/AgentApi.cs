@@ -26,6 +26,7 @@ internal static partial class RoviaCli
         "invalid_workload" => new(code, "Check the workload name, version, targets and thresholds.", false),
         "workload_rejected" => new(code, "No candidate met all requirements. Review each trial before starting a task.", false),
         "unsupported_policy" => new(code, "This backend or task cannot enforce the requested policy.", false),
+        "codex_proxy_mismatch" => new(code, "Check proxy overrides in the Codex home .env. Use matching loopback settings without external bypasses.", false),
         "system_proxy_mismatch" => new(code, "Windows is using a different proxy. Connect Rovia in system-proxy mode and use --active.", false),
         "profile_not_found" => new(code, "Choose a saved route.", false),
         "profile_ambiguous" => new(code, "Select a unique route ID.", false),
