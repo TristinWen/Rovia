@@ -127,6 +127,8 @@ public sealed class SubscriptionImporter(IEnumerable<IProxyLinkParser> parsers, 
     private static string Fingerprint(ProxyNode node)
     {
         string canonical = $"{node.Protocol}|{node.Host.ToLowerInvariant()}|{node.Port}|{node.Credentials.Username}|{node.Transport?.Type}|{node.Transport?.Path}";
+        if (node.Quic is not null)
+            canonical += $"|{node.Credentials.Password}|{node.Tls?.ServerName}|{System.Text.Json.JsonSerializer.Serialize(node.Quic)}";
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
     }
 }

@@ -11,6 +11,7 @@ public sealed record ProxyNode
     public ProxyCredentials                      Credentials { get; init; } = new(string.Empty);
     public TlsOptions?                           Tls         { get; init; }
     public TransportOptions?                     Transport   { get; init; }
+    public QuicOptions?                          Quic        { get; init; }
     public string?                               Flow        { get; init; }
     public IReadOnlyDictionary<string, string>   Metadata    { get; init; } = new Dictionary<string, string>();
 }

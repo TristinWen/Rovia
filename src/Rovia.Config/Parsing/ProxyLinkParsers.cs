@@ -7,13 +7,13 @@ namespace Rovia.Config.Parsing;
 public static class ProxyLinkParsers
 {
     public static IProxyLinkParser[] CreateDefault() =>
-        [new VlessLinkParser(), new TrojanLinkParser(), new VmessLinkParser(), new ShadowsocksLinkParser()];
+        [new VlessLinkParser(), new TrojanLinkParser(), new VmessLinkParser(), new ShadowsocksLinkParser(), new QuicLinkParser()];
 
     public static ProxyNode Parse(string input)
     {
         string link = input.Trim();
         IProxyLinkParser parser = CreateDefault().FirstOrDefault(item => item.CanParse(link))
-            ?? throw new ProxyLinkParseException("Expected a VLESS, Trojan, VMess or Shadowsocks share link.");
+            ?? throw new ProxyLinkParseException("Expected a VLESS, Trojan, VMess Shadowsocks, Hysteria2 or TUIC v5 share link.");
         return Parse(parser, link);
     }
 
