@@ -36,6 +36,7 @@ internal static class QuicCertificate
             relay = ForwardAsync(local, upstream, Encoding.UTF8.GetBytes(node.Credentials.Username), ct);
         }
         string? key = null;
+        bool receivedCertificate = false;
         try
         {
             await using var session = await QuicConnection.ConnectAsync(new QuicClientConnectionOptions
@@ -47,6 +48,7 @@ internal static class QuicCertificate
                     ApplicationProtocols = node.Quic.Alpn.Select(a => new SslApplicationProtocol(a)).ToList(),
                     RemoteCertificateValidationCallback = (_, cert, _, errors) =>
                     {
+                        receivedCertificate = true;
                         if (cert is not System.Security.Cryptography.X509Certificates.X509Certificate2 leaf ||
                             (hash != null ? !leaf.GetCertHashString(HashAlgorithmName.SHA256).Equals(hash, StringComparison.OrdinalIgnoreCase)
                                 : !node.Quic.Insecure && errors != SslPolicyErrors.None))
@@ -57,6 +59,13 @@ internal static class QuicCertificate
                 }
             }, ct);
             return key ?? throw new IOException("Certificate verification failed.");
+        }
+        catch (System.Security.Authentication.AuthenticationException) when (!receivedCertificate && hash != null &&
+            node.Protocol == ProxyProtocol.Tuic && OpenSslQuicProbe.Executable() is string executable)
+        {
+            // A rejected certificate must never trigger a second trust decision.
+            return await OpenSslQuicProbe.CheckAsync(executable, remote, node.Tls!.ServerName ?? node.Host,
+                node.Quic.Alpn, hash, ct);
         }
         finally
         {
