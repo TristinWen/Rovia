@@ -116,7 +116,7 @@ public static class Labels
     public static string Reset => Pick("Clear search", "清除搜索");
     public static string NoResponse => Pick("Offline", "不可达");
     public static string Measured => Pick("Speed test complete", "测速完成");
-    public static string ProbeHint => Pick("TCP handshake • not proxy latency", "测试 TCP 握手耗时，与代理延迟不同");
+    public static string ProbeHint => Pick("TCP / QUIC handshake latency", "测试 TCP 或 QUIC 握手耗时，与代理延迟不同");
     public static string TestHint => Pick("Measure proxy latency and download speed", "测试代理延迟和下载速度");
     public static string ActiveHint => Pick("Disconnect before changing the active route.", "请先断开连接再切换节点。");
     public static string Monitor => Pick("Waiting for events", "等待运行事件");

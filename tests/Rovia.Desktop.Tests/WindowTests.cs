@@ -28,6 +28,18 @@ public sealed class WindowTests : IDisposable
 
     public void Dispose() => _directory.Delete(recursive: true);
 
+    [Fact]
+    public void Hy2OverridesPreserveEscapedCredentialsAndAliases()
+    {
+        string link = InputDialog.WithOverrides("hy2://a%40b@host:443?up=1&obfs=salamander&obfs-password=x%26yx#demo",
+            "443,5000-5100", "30", "8", "");
+        var node = Config.Parsing.ProxyLinkParsers.Parse(link);
+        Assert.Equal("demo", node.Name);
+        Assert.Equal("x&yx", node.Credentials.Username);
+        Assert.Equal(8, node.Quic!.UpMbps);
+        Assert.Equal("5000:5100", node.Quic.Ports[1]);
+    }
+
     [AvaloniaFact]
     public void RoutingPresetsRemainDraftsUntilSaved()
     {

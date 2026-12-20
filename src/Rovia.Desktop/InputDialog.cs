@@ -1,3 +1,4 @@
+using Rovia.Config.Parsing;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -30,15 +31,51 @@ internal sealed class InputDialog : Window
         };
         Button cancel = new() { Content = Labels.Cancel, IsCancel = true };
         Button ok = new() { Content = Labels.Confirm, IsDefault = true, Classes = { "primary" }, IsEnabled = false };
-        input.TextChanged += (_, _) => ok.IsEnabled = !string.IsNullOrWhiteSpace(input.Text);
-        ok.Click += (_, _) => Close(new Entry(input.Text!.Trim(), remember.IsChecked == true));
+        TextBox ports = new() { Watermark = Labels.Pick("Ports   443,5000-5100", "跳跃端口   443,5000-5100") };
+        TextBox interval = new() { Watermark = Labels.Pick("Hop interval (s)", "跳跃间隔（秒）") };
+        TextBox up = new() { Watermark = Labels.Pick("Upload Mbps", "上行 Mbps") };
+        TextBox down = new() { Watermark = Labels.Pick("Download Mbps", "下行 Mbps") };
+        StackPanel options = new() { IsVisible = false, Spacing = 8, Children =
+        {
+            new TextBlock { Text = Labels.Pick("HY2 overrides · leave blank to keep link values", "HY2 可选设置 · 留空沿用链接参数") },
+            ports, interval, up, down
+        }};
+        TextBlock security = new() { IsVisible = false, TextWrapping = TextWrapping.Wrap, Foreground = Brush.Parse("#F7C184") };
+        input.TextChanged += (_, _) =>
+        {
+            string text = input.Text?.Trim() ?? "";
+            ok.IsEnabled = text.Length > 0;
+            options.IsVisible = security.IsVisible = false;
+            if (subscription || !new QuicLinkParser().CanParse(text)) return;
+            security.IsVisible = true;
+            try
+            {
+                var node = ProxyLinkParsers.Parse(text);
+                options.IsVisible = node.Protocol == Rovia.Core.Models.ProxyProtocol.Hysteria2;
+                security.Text = node.Quic!.CertificateHash != null ? Labels.Pick("TLS · pinned certificate", "TLS · 已配置证书指纹")
+                    : node.Quic.Insecure ? Labels.Pick("Warning · this link disables certificate verification.", "警告 · 此链接关闭了证书校验。")
+                    : Labels.Pick("TLS · system trust", "TLS · 使用系统信任链");
+            }
+            catch (FormatException) { security.Text = Labels.Pick("Check the QUIC link.", "请检查 QUIC 分享链接。"); ok.IsEnabled = false; }
+        };
+        ok.Click += (_, _) =>
+        {
+            string text = input.Text!.Trim();
+            if (options.IsVisible)
+            {
+                text = WithOverrides(text, ports.Text, interval.Text, up.Text, down.Text);
+                try { ProxyLinkParsers.Parse(text); }
+                catch (FormatException) { security.Text = Labels.Pick("Check ports, seconds and Mbps.", "请检查端口、间隔秒数及带宽。"); return; }
+            }
+            Close(new Entry(text, remember.IsChecked == true));
+        };
         cancel.Click += (_, _) => Close();
         Content = new StackPanel
         {
             Margin = new Thickness(24), Spacing = 14,
             Children =
             {
-                new TextBlock { Text = Title, Classes = { "title" } }, hint, input, remember,
+                new TextBlock { Text = Title, Classes = { "title" } }, hint, input, security, options, remember,
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
@@ -47,6 +84,24 @@ internal sealed class InputDialog : Window
             }
         };
         Opened += (_, _) => input.Focus();
+    }
+
+    internal static string WithOverrides(string link, string? ports, string? seconds, string? up, string? down)
+    {
+        string[] fragment = link.Split('#', 2);
+        string[] parts = fragment[0].Split('?', 2);
+        var query = parts.Length == 1 ? new List<string>() : parts[1].Split('&', StringSplitOptions.RemoveEmptyEntries).ToList();
+        void Set(string? value, params string[] keys)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return;
+            query.RemoveAll(pair => keys.Contains(Uri.UnescapeDataString(pair.Split('=', 2)[0]), StringComparer.OrdinalIgnoreCase));
+            query.Add(keys[0] + "=" + Uri.EscapeDataString(value.Trim()));
+        }
+        Set(ports, "mport", "ports");
+        Set(seconds, "hopInterval", "hop_interval");
+        Set(up, "upmbps", "up_mbps", "up");
+        Set(down, "downmbps", "down_mbps", "down");
+        return parts[0] + (query.Count > 0 ? "?" + string.Join('&', query) : "") + (fragment.Length == 2 ? "#" + fragment[1] : "");
     }
 
     /// <summary>Short-lived dialog result. Avoid displaying the input in generated record text.</summary>
