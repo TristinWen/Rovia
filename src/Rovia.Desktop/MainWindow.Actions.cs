@@ -131,15 +131,15 @@ public partial class MainWindow
         if (_probing) return;
         _probing = true;
         RenderStatus();
-        Notify(Pick("Checking TCP latency…", "正在测试节点 TCP 延迟…"));
+        Notify(Pick("Checking TCP and QUIC latency…", "正在测试节点 TCP 和 QUIC 延迟…"));
         try
         {
             var results = (await _runtime.RunAsync(_closed.Token, "probe")).ProbeResults();
             _routes = _routes.Select(item => item with { Probe = results.GetValueOrDefault(item.Id) }).ToArray();
             Filter(Selected?.Id);
             int reachable = _routes.Count(item => item.Reachable);
-            Notify(Pick($"{reachable} of {_routes.Length} routes responded to TCP checks.",
-                $"TCP 测试完成，{reachable} / {_routes.Length} 个节点可达。"));
+            Notify(Pick($"{reachable} of {_routes.Length} routes responded to TCP or QUIC checks.",
+                $"TCP 和 QUIC 测试完成，{reachable} / {_routes.Length} 个节点可达。"));
         }
         catch (Exception ex) { Notify(Explain(ex), true); }
         finally { _probing = false; RenderStatus(); }

@@ -81,7 +81,8 @@ internal static partial class RoviaCli
             return WriteAgentResult(operation, new
             {
                 nodeId = preview ? null : AgentNodeId(node.Id),
-                protocol = node.Protocol.ToString().ToLowerInvariant(), persisted = !preview
+                protocol = node.Protocol.ToString().ToLowerInvariant(), persisted = !preview,
+                tlsVerification = node.Quic is null ? null : node.Quic.CertificateHash != null ? "pinned" : node.Quic.Insecure ? "disabled" : "system"
             }, operationId: id, state: preview ? "planned" : "ok");
         }
         if (!Uri.TryCreate(input, UriKind.Absolute, out Uri? source) || source.Scheme != "https")

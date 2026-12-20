@@ -29,8 +29,8 @@ public sealed class SingBoxBackend(
         try
         {
             _lastError = null;
-            string? key = await QuicCertificate.ResolveAsync(node, cancellationToken);
-            string configPath = await _config.WriteAsync(configBuilder.Build(node, options, key), cancellationToken);
+            var configuration = await configBuilder.BuildVerifiedAsync(node, options, cancellationToken);
+            string configPath = await _config.WriteAsync(configuration, cancellationToken);
             _process = BackendProcess.Prepare(options.ExecutablePath, options.WorkingDirectory, configPath);
             _process.ErrorDataReceived += (_, eventArgs) => Capture("WARN", eventArgs.Data);
             _process.OutputDataReceived += (_, eventArgs) => Capture("INFO", eventArgs.Data);

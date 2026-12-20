@@ -81,7 +81,7 @@ internal static partial class RoviaCli
                 "network-diagnose" => await NetworkDiagnoseAsync(args, repository),
                 "history"      => ShowHistory(dataDirectory),
                 "export-diagnostics" => ExportDiagnostics(args, dataDirectory),
-                "check-config" => CheckConfig(args, repository, dataDirectory),
+                "check-config" => await CheckConfigAsync(args, repository, dataDirectory),
                 "xhttp-profiles" => GenerateXhttpProfiles(args, repository),
                 _              => Unknown(args[0])
             };
@@ -595,14 +595,14 @@ internal static partial class RoviaCli
         return 0;
     }
 
-    private static int CheckConfig(string[] args, JsonNodeRepository repository, string dataDirectory)
+    private static async Task<int> CheckConfigAsync(string[] args, JsonNodeRepository repository, string dataDirectory)
     {
         RequireArguments(args, 2, "check-config requires a node identifier.");
         ProxyNode node = repository.Get(args[1]) ?? throw new InvalidOperationException($"Node '{args[1]}' was not found.");
         ProxyBackendRouter.ValidatePolicy(node, CreateOptions(dataDirectory));
         string json = node.Transport?.Type.Equals("xhttp", StringComparison.OrdinalIgnoreCase) == true
             ? new XrayConfigBuilder().Build(node, CreateXrayOptions(dataDirectory))
-            : new SingBoxConfigBuilder().Build(node, CreateOptions(dataDirectory));
+            : await new SingBoxConfigBuilder().BuildVerifiedAsync(node, CreateOptions(dataDirectory), CancellationToken.None);
         Console.WriteLine(AllowSecretOutput(args) ? json : "Configuration generated successfully. Secrets withheld.");
         return 0;
     }

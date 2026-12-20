@@ -12,6 +12,9 @@ public sealed class SingBoxConfigBuilder
 
     public string Build(ProxyNode node, SingBoxOptions options) => Build(node, options, null);
 
+    public async Task<string> BuildVerifiedAsync(ProxyNode node, SingBoxOptions options, CancellationToken cancellationToken) =>
+        Build(node, options, await QuicCertificate.ResolveAsync(node, cancellationToken));
+
     internal string Build(ProxyNode node, SingBoxOptions options, string? key)
     {
         JsonObject outbound = node.Protocol switch
