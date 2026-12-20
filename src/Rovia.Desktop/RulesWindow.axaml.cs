@@ -28,7 +28,8 @@ public partial class RulesWindow : Window
         OpenProfile.Content = Pick("Load", "加载");
         Global.Content = Pick("Global", "全局代理");
         Bypass.Content = Pick("Bypass CN", "绕过大陆");
-        FileImport.Content = Pick("File", "文件导入");
+        FileImport.Content = Pick("Import file", "文件导入");
+        Url.Watermark = Pick("HTTPS · Rovia or v2rayN JSON", "HTTPS · 支持 Rovia / v2rayN 分流 JSON");
         Paste.Content = Pick("Paste", "剪贴板导入");
         Copy.Content = Pick("Copy JSON", "复制 JSON");
         Download.Content = Pick("Import URL", "从网址导入");
@@ -83,6 +84,8 @@ public partial class RulesWindow : Window
     private static IEnumerable<string> Terms(RoutingRule rule)
     {
         if (rule.PrivateIp) yield return "geoip:private";
+        foreach (var s in rule.DomainKeywords) yield return "keyword:" + s;
+        foreach (var s in rule.DomainRegex) yield return "regexp:" + s;
         foreach (var s in rule.Domains) yield return "full:" + s;
         foreach (var s in rule.DomainSuffixes) yield return "domain:" + s;
         foreach (var s in rule.IpCidrs) yield return "ip:" + s;
@@ -126,16 +129,17 @@ public partial class RulesWindow : Window
     {
         try
         {
-            var terms = Split(Matches);
+            var terms = (Matches.Text ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             string[] Values(string prefix) => terms.Where(t => t.StartsWith(prefix, StringComparison.Ordinal))
                 .Select(t => t[prefix.Length..]).ToArray();
-            string[] prefixes = ["domain:", "full:", "ip:", "process:", "geoip:", "geosite:", "set:"];
+            string[] prefixes = ["keyword:", "regexp:", "domain:", "full:", "ip:", "process:", "geoip:", "geosite:", "set:"];
             if (terms.Any(t => !prefixes.Any(p => t.StartsWith(p, StringComparison.Ordinal)))) throw new ArgumentException();
             RoutingRule row = new()
             {
                 Name = RuleName.Text ?? "", Enabled = EnabledBox.IsChecked == true, Action = (RouteAction)Outbound.SelectedIndex,
                 Networks = Network.SelectedIndex switch { 1 => ["tcp"], 2 => ["udp"], _ => [] },
                 Ports = Split(Ports), Inbounds = Split(Inbounds), Protocols = Split(Protocols),
+                DomainKeywords = Values("keyword:"), DomainRegex = Values("regexp:"),
                 Domains = Values("full:"), DomainSuffixes = Values("domain:"), IpCidrs = Values("ip:"),
                 ProcessNames = Values("process:"), PrivateIp = terms.Contains("geoip:private"),
                 RuleSets = [.. Values("set:"), .. terms.Where(t => t != "geoip:private" &&

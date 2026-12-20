@@ -19,7 +19,9 @@ public sealed class RuleProfiles(string directory)
     public static RoutingConfiguration Parse(string json)
     {
         if (json.Length > 1024 * 1024) throw new InvalidDataException();
-        var profile = JsonSerializer.Deserialize<RoutingConfiguration>(json, Options) ?? throw new InvalidDataException();
+        using var document = JsonDocument.Parse(json.TrimStart('\uFEFF'));
+        var profile = V2RayNRules.Convert(document.RootElement) ??
+            document.RootElement.Deserialize<RoutingConfiguration>(Options) ?? throw new InvalidDataException();
         Validate(profile);
         return profile;
     }

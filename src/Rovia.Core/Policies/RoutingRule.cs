@@ -11,6 +11,8 @@ public sealed record RoutingRule
     public IReadOnlyList<string> Protocols { get; init; } = [];
     public IReadOnlyList<string> Inbounds { get; init; } = [];
     public IReadOnlyList<string> RuleSets { get; init; } = [];
+    public IReadOnlyList<string> DomainKeywords { get; init; } = [];
+    public IReadOnlyList<string> DomainRegex { get; init; } = [];
     public IReadOnlyList<string> Domains       { get; init; } = [];
     public IReadOnlyList<string> DomainSuffixes { get; init; } = [];
     public IReadOnlyList<string> IpCidrs       { get; init; } = [];

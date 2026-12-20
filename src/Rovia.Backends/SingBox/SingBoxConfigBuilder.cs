@@ -119,6 +119,8 @@ public sealed class SingBoxConfigBuilder
             }
             AddArray(result, "rule_set", rule.RuleSets.Select(s => tags[s]).ToArray());
             AddArray(result, "domain", rule.Domains);
+            AddArray(result, "domain_keyword", rule.DomainKeywords);
+            AddArray(result, "domain_regex", rule.DomainRegex);
             AddArray(result, "domain_suffix", rule.DomainSuffixes);
             AddArray(result, "ip_cidr", rule.IpCidrs);
             AddArray(result, "process_name", rule.ProcessNames);

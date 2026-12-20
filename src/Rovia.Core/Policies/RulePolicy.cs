@@ -17,7 +17,7 @@ public static class RulePolicy
     {
         if (r is null || r.Name is null || r.Name.Length > 100 || r.Name.Any(char.IsControl) || !Enum.IsDefined(r.Action))
             throw new ArgumentException("Invalid rule.");
-        IReadOnlyList<string>[] fields = [r.Domains, r.DomainSuffixes, r.IpCidrs, r.ProcessNames, r.Ports,
+        IReadOnlyList<string>[] fields = [r.Domains, r.DomainSuffixes, r.DomainRegex, r.DomainKeywords, r.IpCidrs, r.ProcessNames, r.Ports,
             r.Networks, r.Protocols, r.Inbounds, r.RuleSets];
         if (fields.Any(f => f is null || f.Count > 1024 || f.Any(x => string.IsNullOrWhiteSpace(x) ||
             x.Length > 512 || x.Any(char.IsControl))) || (!r.PrivateIp && fields.All(f => f.Count == 0)))

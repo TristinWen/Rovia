@@ -25,11 +25,12 @@ internal static partial class RoviaCli
             case ["delete", var removed]:
                 store.Remove(removed);
                 return Reply(new { activeUnchanged = true });
-            case ["check" or "save" or "apply", "--stdin"]:
+            case ["convert" or "check" or "save" or "apply", "--stdin"]:
                 char[] buffer = new char[1024 * 1024 + 1];
                 int count = await Console.In.ReadBlockAsync(buffer, 0, buffer.Length);
                 if (count == buffer.Length) throw new InvalidDataException();
                 var config = RuleProfiles.Parse(new string(buffer, 0, count));
+                if (input[0] == "convert") return Reply(JsonSerializer.Deserialize<JsonElement>(RuleProfiles.Format(config)));
                 bool apply = input[0] == "apply";
                 if (input[0] != "check") store.Save(config, apply);
                 return Reply(new { enabled = config.Rules.Count(r => r.Enabled),
