@@ -10,19 +10,30 @@ public sealed class SingBoxConfigBuilder
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    public string Build(ProxyNode node, SingBoxOptions options)
+    public string Build(ProxyNode node, SingBoxOptions options) => Build(node, options, null);
+
+    internal string Build(ProxyNode node, SingBoxOptions options, string? key)
     {
         JsonObject outbound = node.Protocol switch
         {
             ProxyProtocol.Vless       => BuildUuidOutbound("vless", node),
             ProxyProtocol.Vmess       => BuildUuidOutbound("vmess", node),
             ProxyProtocol.Trojan      => BuildPasswordOutbound("trojan", node),
+            ProxyProtocol.Hysteria2 or ProxyProtocol.Tuic => BuildQuic(node),
             ProxyProtocol.Shadowsocks => BuildShadowsocksOutbound(node),
             _ => throw new NotSupportedException($"The sing-box adapter does not yet support {node.Protocol}.")
         };
         Add(outbound, "flow", node.Flow);
         if (node.Tls is not null)
             outbound["tls"] = BuildTls(node);
+        if (node.Quic is { } quic)
+        {
+            var tls = outbound["tls"]!.AsObject();
+            AddArray(tls, "alpn", quic.Alpn);
+            if (quic.CertificateHash != null)
+                tls["certificate_public_key_sha256"] = new JsonArray(key ?? throw new InvalidOperationException("Certificate verification required."));
+            else if (quic.Insecure) tls["insecure"] = true;
+        }
         if (node.Transport is not null)
             outbound["transport"] = BuildTransport(node.Transport);
 
@@ -141,6 +152,32 @@ public sealed class SingBoxConfigBuilder
     {
         ["type"] = type, ["tag"] = "proxy", ["server"] = node.Host, ["server_port"] = node.Port, ["password"] = node.Credentials.Password
     };
+
+    private static JsonObject BuildQuic(ProxyNode node)
+    {
+        var q = node.Quic ?? throw new InvalidOperationException("Missing QUIC settings.");
+        if (node.Tls?.Enabled != true) throw new InvalidOperationException("QUIC requires TLS.");
+        bool hy = node.Protocol == ProxyProtocol.Hysteria2;
+        var result = BuildPasswordOutbound(hy ? "hysteria2" : "tuic", node);
+        if (!hy)
+        {
+            result["uuid"] = node.Credentials.Username;
+            result["congestion_control"] = q.Congestion;
+            result["udp_relay_mode"] = q.Relay;
+            return result;
+        }
+        if (node.Credentials.Username.Length > 0)
+            result["obfs"] = new JsonObject { ["type"] = "salamander", ["password"] = node.Credentials.Username };
+        if (q.Ports.Length > 0)
+        {
+            result.Remove("server_port");
+            AddArray(result, "server_ports", q.Ports);
+            if (q.HopSeconds is int seconds) result["hop_interval"] = $"{seconds}s";
+        }
+        if (q.UpMbps is int up) result["up_mbps"] = up;
+        if (q.DownMbps is int down) result["down_mbps"] = down;
+        return result;
+    }
 
     private static JsonObject BuildShadowsocksOutbound(ProxyNode node) => new()
     {

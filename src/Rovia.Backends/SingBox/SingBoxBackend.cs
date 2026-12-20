@@ -19,7 +19,7 @@ public sealed class SingBoxBackend(
     private string? _lastError;
 
     public BackendCapabilities Capabilities { get; } = new(true, true, true, false,
-        new HashSet<ProxyProtocol> { ProxyProtocol.Vless, ProxyProtocol.Vmess, ProxyProtocol.Trojan, ProxyProtocol.Shadowsocks });
+        new HashSet<ProxyProtocol> { ProxyProtocol.Vless, ProxyProtocol.Vmess, ProxyProtocol.Trojan, ProxyProtocol.Shadowsocks, ProxyProtocol.Tuic, ProxyProtocol.Hysteria2 });
 
     public async Task StartAsync(ProxyNode node, CancellationToken cancellationToken = default)
     {
@@ -29,7 +29,8 @@ public sealed class SingBoxBackend(
         try
         {
             _lastError = null;
-            string configPath = await _config.WriteAsync(configBuilder.Build(node, options), cancellationToken);
+            string? key = await QuicCertificate.ResolveAsync(node, cancellationToken);
+            string configPath = await _config.WriteAsync(configBuilder.Build(node, options, key), cancellationToken);
             _process = BackendProcess.Prepare(options.ExecutablePath, options.WorkingDirectory, configPath);
             _process.ErrorDataReceived += (_, eventArgs) => Capture("WARN", eventArgs.Data);
             _process.OutputDataReceived += (_, eventArgs) => Capture("INFO", eventArgs.Data);

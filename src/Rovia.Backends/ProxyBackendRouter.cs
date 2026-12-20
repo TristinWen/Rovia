@@ -15,7 +15,7 @@ public sealed class ProxyBackendRouter(
     private IProxyBackend? _active;
 
     public BackendCapabilities Capabilities { get; } = new(true, true, true, false,
-        new HashSet<ProxyProtocol> { ProxyProtocol.Vless, ProxyProtocol.Vmess, ProxyProtocol.Trojan, ProxyProtocol.Shadowsocks });
+        new HashSet<ProxyProtocol> { ProxyProtocol.Vless, ProxyProtocol.Vmess, ProxyProtocol.Trojan, ProxyProtocol.Shadowsocks, ProxyProtocol.Tuic, ProxyProtocol.Hysteria2 });
 
     public async Task StartAsync(ProxyNode node, CancellationToken cancellationToken = default)
     {
