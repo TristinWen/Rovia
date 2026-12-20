@@ -23,12 +23,22 @@ use the same parsers. Percent-encode reserved characters in credentials.
   Pin verification requires platform QUIC support and a reachable first port.
   A certificate change between the two connections using the same public
   key is indistinguishable to the second check.
+- If Windows closes TUIC before the certificate callback, Rovia can
+  retry certificate retrieval using OpenSSL with `s_client -quic`.
+  Install Git for Windows with a compatible OpenSSL build or set
+  `ROVIA_OPENSSL` to the absolute path of a trusted openssl.exe.
+  The configured fingerprint must still match.
 - A QUIC probe measures a handshake. It does not authenticate a user.
   An inconclusive probe stays eligible for an actual proxy egress check.
   Use `rovia run --profile auto -- <program>` for an isolated task or
   connect a shared profile before `rovia speed-test --json`.
 
 ## Desktop
+
+On Windows, enable Minimize to tray and minimize the window to hide it.
+Click the notification icon to restore it. The icon and tooltip show
+connection changes while hidden. Exit UI keeps a detached connection
+running. Disconnect first if you want to stop it.
 
 Open **Network tools → Routing rules**. Start with Global or Bypass CN,
 or load a saved profile. Edit a row, press **Update row** or **Add rule**,
@@ -40,7 +50,20 @@ Enter one match per line, such as `domain:example.org`, `full:api.example.org`,
 or `geosite:google`. Local sets use sing-box binary .srs or source .json
 files selected on this device. The file, clipboard and HTTPS import
 buttons load Rovia profile JSON for review. They reject local file references.
-A URL import is a one-time fetch. The format differs from v2rayN exports.
+A URL import is a one-time fetch. Preview v2rayN JSON from a file, clipboard or URL before applying it.
+Import accepts a single rule, a list, a rules or routing.rules wrapper,
+or a stored RuleSet containing a list or its serialized JSON.
+Review the rule order, final action and direct exceptions before saving.
+Custom outbound tags and unsupported conditions can prevent conversion.
+Reconnect after applying changes. Some service IP and GFW sets use
+MetaCubeX instead of SagerNet.
+
+To preview without saving, use PowerShell 7 with UTF-8 input.
+The converted native profile is in the result field.
+
+```powershell
+Get-Content -Encoding utf8 -Raw .\v2rayN.json | .\rovia.exe rules convert --stdin --json
+```
 
 ## Agent workflow
 
