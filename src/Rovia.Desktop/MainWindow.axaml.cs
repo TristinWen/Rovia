@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private RouteItem[] _routes = [];
     private RuntimeState? _state;
+    private bool _stopping;
     private bool _unknown, _transition, _measuring, _editing, _probing, _command, _polling;
     private long _cursor, _generation;
     private string _logLevel = "info";
@@ -167,10 +168,11 @@ public partial class MainWindow : Window
         bool choosing = !empty && selected is null && !string.IsNullOrWhiteSpace(SearchBox.Text);
         string modeHint = Tun ? TunHint : ProxyHint;
         ToolTip.SetTip(ModeComboBox, modeHint);
-        StatusText.Text = _transition ? (Running ? Stopping : Connecting) :
-            _unknown ? Unknown : online ? _state!.Switching ? Transition : Online : Offline;
+        var status = ConnectionLabel(_transition, _stopping, _unknown, online, _state?.Switching == true);
+        StatusText.Text = status.Text;
+        Title = $"Rovia · {status.Text}";
+        StatusDot.Fill = Brush.Parse(status.Color);
         UpdateTray();
-        StatusDot.Fill = Brush.Parse(_transition || _unknown ? "#FFC571" : online ? "#56E6B2" : "#A3BBD6");
         RouteText.Text = _unknown ? Pick("Cannot confirm the runtime session.", "无法确认当前后台会话。") : online ? $"{_state!.NodeName}   ·   {_state.BackendName}" :
             empty ? EmptyHint : choosing ? Pick("Select a route or clear the search.", "请选择节点或清空搜索。") :
             selected is null ? $"{Auto}   ·   {Stability}" : $"{selected.Name}   ·   {selected.Protocol}";
@@ -227,6 +229,7 @@ public partial class MainWindow : Window
         if (_unknown || _transition || (!Running && (!PowerButton.IsEnabled || _editing)))
             return;
         bool stopping = Running;
+        _stopping = stopping;
         _transition = true;
         _generation++;
         RenderStatus();

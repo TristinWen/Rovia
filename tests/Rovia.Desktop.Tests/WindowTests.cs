@@ -40,6 +40,16 @@ public sealed class WindowTests : IDisposable
         Assert.Equal("5000:5100", node.Quic.Ports[1]);
     }
 
+    [Fact]
+    public void ConnectionLabelsKeepTransitionDirectionWhenTheHostChangesState()
+    {
+        Assert.Equal(Labels.Connecting, MainWindow.ConnectionLabel(true, false, false, true, false).Text);
+        Assert.Equal(Labels.Stopping, MainWindow.ConnectionLabel(true, true, false, false, false).Text);
+        Assert.Equal(Labels.Unknown, MainWindow.ConnectionLabel(false, false, true, false, false).Text);
+        Assert.Equal(Labels.Offline, MainWindow.ConnectionLabel(false, false, false, false, false).Text);
+        Assert.Equal(Labels.Online, MainWindow.ConnectionLabel(false, false, false, true, false).Text);
+    }
+
     [AvaloniaFact]
     public void TrayPreferenceIsOptInAndSurvivesRestarts()
     {

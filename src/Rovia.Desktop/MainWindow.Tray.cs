@@ -1,4 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using static Rovia.Desktop.Labels;
 
@@ -68,11 +71,52 @@ public partial class MainWindow
         _ = RefreshAsync();
     }
 
+    internal static (string Text, string Color) ConnectionLabel(bool busy, bool stopping, bool unknown, bool online, bool switching)
+    {
+        if (busy) return (stopping ? Stopping : Connecting, "#FFC571");
+        if (unknown) return (Unknown, "#F68B86");
+        if (!online) return (Offline, "#A3BBD6");
+        return switching ? (Transition, "#FFC571") : (Online, "#56E6B2");
+    }
+
+    private readonly Dictionary<string, WindowIcon> statusIcons = [];
+
+    private WindowIcon StatusIcon()
+    {
+        string key = StatusText.Text ?? "";
+        if (statusIcons.TryGetValue(key, out var icon)) return icon;
+        using var bmp = new RenderTargetBitmap(new PixelSize(32, 32));
+        using (var dc = bmp.CreateDrawingContext())
+        {
+            var ink = Brush.Parse("#101826");
+            dc.DrawEllipse(StatusDot.Fill, null, new Point(16, 16), 15, 15);
+            var pen = new Pen(ink, 3);
+            if (key == Online)
+            {
+                dc.DrawLine(pen, new Point(7,16), new Point(14,23));
+                dc.DrawLine(pen, new Point(14,23), new Point(25,10));
+            }
+            else if (key == Offline) dc.DrawLine(pen, new Point(7,16), new Point(25,16));
+            else if (key == Unknown)
+            {
+                dc.DrawLine(pen, new Point(16,7), new Point(16,18));
+                dc.DrawEllipse(ink,null,new Point(16,23),2,2);
+            }
+            else for (int x = 8; x <= 24; x += 8) dc.DrawEllipse(ink, null, new Point(x,16), 2.5, 2.5);
+        }
+        using var buffer = new MemoryStream();
+        bmp.Save(buffer);
+        buffer.Position = 0;
+        return statusIcons[key] = new WindowIcon(buffer);
+    }
+
     private void UpdateTray()
     {
         if (tray == null || trayStatus == null) return;
         string title = $"Rovia · {StatusText.Text}";
         if (tray.ToolTipText == title) return;
+        try { tray.Icon = StatusIcon(); }
+        catch (Exception) { tray.Icon = Icon; }
         tray.ToolTipText = title;
         trayStatus.Header = title;
     }
