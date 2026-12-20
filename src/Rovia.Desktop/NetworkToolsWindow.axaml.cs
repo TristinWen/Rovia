@@ -94,6 +94,7 @@ public partial class NetworkToolsWindow : Window
     }
 
     private async void ReloadClicked(object? sender, RoutedEventArgs args) => await RefreshAsync();
+    private async void RulesClicked(object? sender, RoutedEventArgs args) => await new RulesWindow(_directory).ShowDialog(this);
     private async void InspectorClicked(object? sender, RoutedEventArgs args) => await new DiagnosticsWindow(_directory).ShowDialog(this);
     private void SessionChanged(object? sender, SelectionChangedEventArgs args) =>
         StopButton.IsEnabled = SessionList.SelectedItem is SessionRow;

@@ -3,7 +3,8 @@
         Title="{x:Static local:Labels.ControlCenter}" Width="720" Height="544" MinWidth="620" MinHeight="515"
         WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
   <Grid Margin="24,18" RowDefinitions="Auto,*,Auto">
-    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,8">
+    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,8">
+      <Button Grid.Column="3" Content="{x:Static local:Labels.RuleProfilesTitle}" Click="RulesClicked"/>
       <TextBlock Text="{x:Static local:Labels.ControlCenter}" Classes="title" FontSize="23"/>
       <Button Grid.Column="1" Content="{x:Static local:Labels.Inspector}" Click="InspectorClicked"/>
       <Button Grid.Column="2" Content="{x:Static local:Labels.Reload}" Click="ReloadClicked" Classes="flat"/>

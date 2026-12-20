@@ -29,6 +29,25 @@ public sealed class WindowTests : IDisposable
     public void Dispose() => _directory.Delete(recursive: true);
 
     [AvaloniaFact]
+    public void RoutingPresetsRemainDraftsUntilSaved()
+    {
+        CultureInfo.CurrentUICulture = new("zh-CN");
+        var window = new RulesWindow(_directory.FullName);
+        try
+        {
+            window.Show();
+            window.Bypass.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(6, window.Items.ItemCount);
+            Assert.Equal("443", window.Ports.Text);
+            Capture(window, "routing-zh");
+            window.SaveProfile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Single(new RuleProfiles(_directory.FullName).Names());
+            Assert.False(File.Exists(Path.Combine(_directory.FullName, "routing.json")));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void GuardChecksEligibilityBeforeRequestingConfirmation()
     {
         CultureInfo.CurrentUICulture = new("en-US");

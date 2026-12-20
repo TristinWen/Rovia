@@ -8,6 +8,7 @@ public static class Labels
     public static string Pick(string english, string chinese) =>
         CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? chinese : english;
 
+    public static string RuleProfilesTitle => Pick("Routing rules", "分流规则");
     public static string ControlCenter => Pick("Network tools", "网络工具");
     public static string Stable => Pick("Stable session", "长连接优先");
     public static string StableTip => Pick("Keep a healthy automatic route even if another scores higher.", "仅在需要故障恢复时切换自动线路。");

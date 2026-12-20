@@ -1,0 +1,80 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Rovia.Desktop" x:Class="Rovia.Desktop.RulesWindow"
+        Width="1040" Height="754" MinWidth="890" MinHeight="605" Title="{x:Static local:Labels.RuleProfilesTitle}"
+        WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="24,20" RowSpacing="12">
+    <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+      <TextBlock Classes="title" FontSize="23" Text="{x:Static local:Labels.RuleProfilesTitle}"/>
+      <ComboBox x:Name="Library" PlaceholderText="—" Grid.Column="1" MinWidth="155" MaxWidth="210"/>
+      <Button Grid.Column="2" x:Name="OpenProfile" Click="LoadClicked"/>
+      <Button Grid.Column="3" x:Name="Global" Click="PresetClicked"/>
+      <Button Grid.Column="4" x:Name="Bypass" Click="PresetClicked"/>
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="2*,150,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+      <TextBox x:Name="Alias" MaxLength="64"/>
+      <NumericUpDown Grid.Column="1" x:Name="Priority" Minimum="-9999" Maximum="9999" Increment="1"/>
+      <CheckBox Grid.Column="2" x:Name="Ipv6" Content="IPv6"/>
+      <Button Grid.Column="3" x:Name="FileImport" Click="ImportClicked"/>
+      <Button Grid.Column="4" x:Name="Paste" Click="ImportClicked"/>
+      <Button Grid.Column="5" x:Name="Copy" Click="CopyClicked"/>
+    </Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBox x:Name="Url" Watermark="https://…/rules.json"/>
+      <Button Grid.Column="1" x:Name="Download" Click="ImportClicked"/>
+    </Grid>
+    <Grid Grid.Row="3" ColumnDefinitions="1.25*,1*" ColumnSpacing="14">
+      <Border Classes="panel" Padding="12">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+          <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+            <TextBlock x:Name="OrderHint" VerticalAlignment="Center" Foreground="#80DDF9"/>
+            <Button Grid.Column="1" Content="↑" Click="MoveClicked" x:Name="Up"/>
+            <Button Grid.Column="2" Content="↓" Click="MoveClicked"/>
+            <Button Grid.Column="3" x:Name="Remove" Click="DeleteClicked"/>
+          </Grid>
+          <ListBox Grid.Row="1" x:Name="Items" SelectionChanged="SelectRow">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="36,*,74" RowDefinitions="Auto,Auto" RowSpacing="3" Margin="0,2,10,2">
+                  <TextBlock Text="{Binding Number}" Foreground="#93A7C0"/>
+                  <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Target}" Foreground="{Binding Accent}" HorizontalAlignment="Right"/>
+                  <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Detail}" Classes="subtle" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Grid.Row="2" x:Name="Fallback" Classes="subtle" TextWrapping="Wrap"/>
+        </Grid>
+      </Border>
+      <ScrollViewer Grid.Column="1">
+        <StackPanel Spacing="8" Margin="0,0,10,0">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBox x:Name="RuleName" MaxLength="100"/>
+            <CheckBox Grid.Column="1" x:Name="EnabledBox" IsChecked="True"/>
+          </Grid>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <ComboBox x:Name="Outbound" HorizontalAlignment="Stretch" SelectedIndex="0"/>
+            <ComboBox x:Name="Network" Grid.Column="1" HorizontalAlignment="Stretch" SelectedIndex="0"/>
+          </Grid>
+          <TextBox x:Name="Ports"/>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <TextBox x:Name="Protocols"/>
+            <TextBox x:Name="Inbounds" Grid.Column="1" Watermark="tun-in / mixed-in"/>
+          </Grid>
+          <TextBlock x:Name="MatchHint" TextWrapping="Wrap" Classes="subtle"/>
+          <TextBox x:Name="Matches" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" MaxHeight="145"/>
+          <WrapPanel>
+            <Button x:Name="Browse" Click="BrowseClicked" Margin="0,0,6,6"/>
+            <Button x:Name="AddRow" Click="EditClicked" Margin="0,0,6,6"/>
+            <Button x:Name="UpdateRow" Click="EditClicked" Margin="0,0,0,6"/>
+          </WrapPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+    <Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="Notice" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#F7C184"/>
+      <Button x:Name="SaveProfile" Grid.Column="1" Click="SaveClicked"/>
+      <Button x:Name="ApplyProfile" Grid.Column="2" Click="SaveClicked" Classes="primary"/>
+    </Grid>
+  </Grid>
+</Window>
