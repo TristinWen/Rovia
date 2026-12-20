@@ -110,8 +110,13 @@ public sealed class SingBoxConfigBuilder
                 {
                     var parts = source.Split(':');
                     string file = $"{parts[0]}-{parts[1]}";
+                    // SagerNet has country IP sets, but these service IP sets and GFW are published elsewhere.
+                    string sourcePath = file is "geoip-facebook" or "geoip-fastly" or "geoip-google" or "geoip-netflix"
+                        or "geoip-telegram" or "geoip-twitter" or "geosite-gfw"
+                        ? $"MetaCubeX/meta-rules-dat/sing/geo/{parts[0]}/{parts[1]}.srs"
+                        : $"SagerNet/sing-{parts[0]}/rule-set/{file}.srs";
                     sets.Add(new JsonObject { ["tag"] = tag, ["type"] = "remote", ["format"] = "binary",
-                        ["url"] = $"https://raw.githubusercontent.com/SagerNet/sing-{parts[0]}/rule-set/{file}.srs",
+                        ["url"] = $"https://raw.githubusercontent.com/{sourcePath}",
                         ["http_client"] = new JsonObject { ["detour"] = "proxy" } });
                 }
                 else sets.Add(new JsonObject { ["tag"] = tag, ["type"] = "local", ["path"] = source,

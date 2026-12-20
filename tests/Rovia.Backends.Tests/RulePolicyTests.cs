@@ -30,6 +30,17 @@ public class RulePolicyTests
     }
 
     [Theory]
+    [InlineData("geoip:google", "MetaCubeX/meta-rules-dat/sing/geo/geoip/google.srs")]
+    [InlineData("geosite:gfw", "MetaCubeX/meta-rules-dat/sing/geo/geosite/gfw.srs")]
+    [InlineData("geoip:cn", "SagerNet/sing-geoip/rule-set/geoip-cn.srs")]
+    public void UsesAvailableGeographicSources(string name, string path)
+    {
+        var json = new SingBoxConfigBuilder().Build(new ProxyNode { Protocol = ProxyProtocol.Trojan },
+            new() { RoutingRules = [new() { RuleSets = [name] }] });
+        Assert.Contains(path, json);
+    }
+
+    [Theory]
     [InlineData("-1")]
     [InlineData("443-1")]
     [InlineData("65536")]
