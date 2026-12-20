@@ -43,7 +43,8 @@ The libraries separate route selection from transport and platform operations.
 
 - Backend-independent domain models and a reusable high-level routing engine.
 - VLESS parsing for TLS, Reality, flow, WebSocket, HTTP, HTTPUpgrade, and gRPC parameters.
-- Trojan, VMess, and SIP002 Shadowsocks parsing and sing-box mapping.
+- Trojan, VMess, SIP002 Shadowsocks, Hysteria2 and TUIC v5 parsing and sing-box mapping.
+- [Ordered routing profiles and QUIC options](docs/QUIC-ROUTING.md) for Desktop and agent workflows.
 - Plain-text and Base64 subscription import with stable deduplication.
 - Durable local JSON storage with unknown share-link parameters preserved.
 - Concurrent TCP health probes (default limit of eight) with rolling success, failure, latency, and jitter metrics.
@@ -100,7 +101,7 @@ rovia export-diagnostics [output.zip]
 rovia disconnect --wait --json
 ```
 
-`import` accepts VLESS, Trojan, VMess and Shadowsocks links. Pipe one line
+`import` accepts VLESS, Trojan, VMess, Shadowsocks, HY2 and TUIC v5 links. Pipe one line
 from a trusted local source for the two `--stdin` commands above. The JSON
 subscription command requires HTTPS. Use the masked Desktop dialog for
 interactive entry. Command arguments can appear in process lists and shell
@@ -273,7 +274,7 @@ Open **Network tools** for additional controls.
 | **Kill switch** | Inspect and manage the persistent Windows guard for one executable path. |
 | **Privacy & timing** | Review diagnostic paths and service response measurements. |
 
-**Test latency** checks TCP reachability per node. **Speed test** separately
+**Test latency** checks TCP or QUIC handshakes per node. **Speed test** separately
 measures latency and throughput through the active connection. Status and
 disconnect remain available during a test. The host discards outdated
 measurements after a switch. Desktop flags sessions it cannot confirm.
@@ -301,7 +302,7 @@ Use `--active` for a connected Rovia system proxy. Review the
 
 ## Current status
 
-Health checks measure TCP reachability for ranking. Connection activation
+Health checks measure TCP or QUIC reachability for ranking. Connection activation
 separately verifies HTTP egress. The automatic host monitors routes every
 30 seconds, refreshes due subscriptions and detects backend exits.
 Network address and availability changes trigger immediate reevaluation.
@@ -310,7 +311,7 @@ The host runs as a user process without startup registration.
 
 TUN configuration is opt-in. Elevated TUN coverage, crash recovery across
 real network changes and sleep/resume behavior require separate validation.
-This repository has no mobile VPN bridge or Hysteria2/TUIC parser.
+This repository has no mobile VPN bridge.
 
 Node credentials and saved subscription URLs use Windows DPAPI for the
 current user. Legacy subscription URLs are replaced with source IDs in node
