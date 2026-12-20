@@ -727,6 +727,8 @@ internal static partial class RoviaCli
           rovia status|disconnect --session <id> [--wait] --json
           rovia workloads [show <name>] --json
           rovia receipts [--replay <id> --workload <name>|--clear --confirm] --json
+          rovia rules list|show [name]|preset global|bypass-cn|use <name>|delete <name>|reset --json
+          rovia rules check|save|apply --stdin --json
           rovia preflight (--system | --active | --profile <id|alias|auto>) --workload <name> [--dry-run] [--no-receipt] --json
           rovia run (--system | --active | --profile <id|alias|auto>) [--workload <name> [--no-receipt]] [--dry-run --json] -- <program> [args]
           rovia <command> --json

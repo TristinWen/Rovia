@@ -22,7 +22,7 @@ internal static partial class RoviaCli
             "sessions" or "status" or "disconnect" when operation == "sessions" || prefix.Contains("--session") => true,
             "diagnose" when prefix.Contains("--target") => true,
             "privacy" => true,
-            "apps" or "guard" or "receipts" or "workloads" => true,
+            "rules" or "apps" or "guard" or "receipts" or "workloads" => true,
             _ => false
         };
         if (!handled) return null;
@@ -41,6 +41,7 @@ internal static partial class RoviaCli
                 "sessions" or "status" or "disconnect" when operation == "sessions" || prefix.Contains("--session") => await SessionCommandAsync(command, directory, operationId),
                 "diagnose" when prefix.Contains("--target") => await TargetCommandAsync(command, directory, operationId),
                 "privacy" => await PrivacyCommandAsync(command, directory, operationId),
+                "rules" => await RulesAsync(command, directory, operationId),
                 "apps" => AppRules(command, directory, operationId),
                 "guard" => Guard(command, operationId),
                 "workloads" => Workloads(command, directory, operationId),
