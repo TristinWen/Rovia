@@ -120,7 +120,7 @@ internal static partial class RoviaCli
                         MemoryNodeRepository snapshot = new();
                         foreach (ProxyNode node in candidates)
                             snapshot.Add(node);
-                        await using AdaptiveRouteEngine engine = new(snapshot, new HealthMonitor(new TcpNodeProbe()),
+                        await using AdaptiveRouteEngine engine = new(snapshot, new HealthMonitor(new TransportProbe()),
                             new RouteScorer(), new RouteSelector(), new FailoverEngine(), CreateTaskBackend(0), new RoutingPolicy());
                         candidates = (await engine.RankNodesAsync(startup.Token))
                             .Where(row => row.Health.State != NodeHealthState.Offline).Select(row => row.Node).ToArray();

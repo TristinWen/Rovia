@@ -25,7 +25,7 @@ internal sealed class InputDialog : Window
         TextBlock hint = new()
         {
             Text = subscription ? Labels.Pick("Only saved subscriptions refresh automatically. Use HTTPS when available.",
-                "仅保存后才会自动刷新，建议使用 HTTPS。") : "VLESS  ·  VMess  ·  Trojan  ·  Shadowsocks",
+                "仅保存后才会自动刷新，建议使用 HTTPS。") : "VLESS  ·  VMess  ·  Trojan  ·  Shadowsocks  ·  HY2  ·  TUIC",
             TextWrapping = TextWrapping.Wrap, Classes = { "subtle" }
         };
         Button cancel = new() { Content = Labels.Cancel, IsCancel = true };

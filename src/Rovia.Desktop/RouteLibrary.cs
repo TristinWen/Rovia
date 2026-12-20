@@ -12,13 +12,15 @@ internal sealed record RouteItem(string Id, string Name, string Host, int Port, 
 {
     public string Endpoint => $"{Host}:{Port}";
     public bool Offline => Probe == "unreachable";
-    public bool Reachable => Probe is not null and not "unreachable";
+    public bool Reachable => Probe is not null and not "unreachable" and not "unknown";
 
     public static RouteItem From(ProxyNode node) => new(node.Id,
         string.IsNullOrWhiteSpace(node.Name) ? node.Host : node.Name, node.Host, node.Port, node.Protocol switch
         {
             ProxyProtocol.Vless => "VLESS",
             ProxyProtocol.Vmess => "VMess",
+            ProxyProtocol.Tuic => "TUIC",
+            ProxyProtocol.Hysteria2 => "Hysteria2",
             _ => node.Protocol.ToString()
         });
 

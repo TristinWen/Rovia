@@ -13,9 +13,11 @@ namespace Rovia.Backends.SingBox;
 // before handing its public key to the transport, without sending client credentials.
 internal static class QuicCertificate
 {
-    internal static async Task<string?> ResolveAsync(ProxyNode node, CancellationToken token)
+    internal static async Task<string?> ResolveAsync(ProxyNode node, CancellationToken token, bool probe = false)
     {
-        if (node.Quic?.CertificateHash is not string hash) return null;
+        if (node.Quic is null) return null;
+        string? hash = node.Quic.CertificateHash;
+        if (!probe && hash == null) return null;
         if (!QuicConnection.IsSupported) throw new PlatformNotSupportedException("QUIC certificate validation unavailable.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
@@ -43,10 +45,11 @@ internal static class QuicCertificate
                 {
                     TargetHost = node.Tls!.ServerName,
                     ApplicationProtocols = node.Quic.Alpn.Select(a => new SslApplicationProtocol(a)).ToList(),
-                    RemoteCertificateValidationCallback = (_, cert, _, _) =>
+                    RemoteCertificateValidationCallback = (_, cert, _, errors) =>
                     {
                         if (cert is not System.Security.Cryptography.X509Certificates.X509Certificate2 leaf ||
-                            !leaf.GetCertHashString(HashAlgorithmName.SHA256).Equals(hash, StringComparison.OrdinalIgnoreCase))
+                            (hash != null ? !leaf.GetCertHashString(HashAlgorithmName.SHA256).Equals(hash, StringComparison.OrdinalIgnoreCase)
+                                : !node.Quic.Insecure && errors != SslPolicyErrors.None))
                             return false;
                         key = Convert.ToBase64String(SHA256.HashData(leaf.PublicKey.ExportSubjectPublicKeyInfo()));
                         return true;

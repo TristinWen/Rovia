@@ -189,7 +189,7 @@ internal static partial class RoviaCli
     {
         await using AdaptiveRouteEngine engine = CreateEngine(repository, Path.GetTempPath());
         foreach (NodeHealth health in await engine.ProbeAllAsync())
-            Console.WriteLine($"{health.NodeId}\t{health.State.ToString().ToLowerInvariant()}\t{FormatMs(health.TcpHandshakeMs)}");
+            Console.WriteLine($"{health.NodeId}\t{health.State.ToString().ToLowerInvariant()}\t{(health.State == NodeHealthState.Unknown ? "unknown" : FormatMs(health.LatencyMs))}");
         return 0;
     }
 
@@ -542,6 +542,12 @@ internal static partial class RoviaCli
             Console.WriteLine($"windows-proxy\tenabled={proxy.Enabled}\tserver={proxy.Server ?? "none"}\tpac={(proxy.AutoConfigUrl is null ? "none" : "configured")}");
         }
 
+        if (configured?.Quic != null)
+        {
+            var sample = await new TransportProbe().ProbeAsync(configured);
+            Console.WriteLine($"QUIC {sample.State} {sample.LatencyMs:0.0} ms");
+            return sample.State == NodeHealthState.Healthy ? 0 : 2;
+        }
         EndpointConnectivityResult endpoint = await new EndpointConnectivityProbe().ProbeAsync(host, port);
         Console.WriteLine($"endpoint\t{endpoint.Host}:{endpoint.Port}\ttls={(endpoint.TlsSucceeded ? "ok" : "failed")}\tprotocol={endpoint.TlsProtocol ?? "none"}");
         foreach (EndpointAddressResult address in endpoint.Addresses)
@@ -673,7 +679,7 @@ internal static partial class RoviaCli
     private static AdaptiveRouteEngine CreateEngine(JsonNodeRepository repository, string dataDirectory, RuntimeLiveLogBuffer? liveLogs = null)
     {
         SingBoxOptions options = CreateOptions(dataDirectory);
-        return new(repository, new HealthMonitor(new TcpNodeProbe()), new RouteScorer(), new RouteSelector(),
+        return new(repository, new HealthMonitor(new TransportProbe()), new RouteScorer(), new RouteSelector(),
             new FailoverEngine(), new ProxyBackendRouter(dataDirectory, options, CreateXrayOptions(dataDirectory),
                 liveLogs is null ? null : liveLogs.Add), new RoutingPolicy { PreserveHealthyRoute = StableMode });
     }
