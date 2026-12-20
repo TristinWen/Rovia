@@ -28,6 +28,8 @@ public sealed class RuleProfiles(string directory)
 
     public static void Validate(RoutingConfiguration config)
     {
+        if (config.DomainStrategy is not ("as_is" or "prefer_ipv4" or "prefer_ipv6" or "ipv4_only" or "ipv6_only"))
+            throw new InvalidDataException();
         if (config.Rules == null || config.Rules.Count > 512 || config.Dns == null ||
             config.Dns.RemoteResolver is not { IsAbsoluteUri: true, Scheme: "https" or "tls" or "udp", UserInfo: "" } ||
             string.IsNullOrWhiteSpace(config.Dns.LocalResolver) || config.Name == null ||

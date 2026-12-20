@@ -18,7 +18,8 @@
       <Button Grid.Column="4" x:Name="Paste" Click="ImportClicked"/>
       <Button Grid.Column="5" x:Name="Copy" Click="CopyClicked"/>
     </Grid>
-    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <ComboBox Grid.Column="2" x:Name="Resolution" MinWidth="170"/>
       <TextBox x:Name="Url" Watermark="https://…/rules.json"/>
       <Button Grid.Column="1" x:Name="Download" Click="ImportClicked"/>
     </Grid>

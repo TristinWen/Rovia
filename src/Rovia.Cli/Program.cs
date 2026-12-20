@@ -697,6 +697,7 @@ internal static partial class RoviaCli
             RoutingRules     = new ApplicationRouteStore(dataDirectory).Merge(routing.Rules.Where(r => r.Enabled).ToArray()),
             HasRoutingFile   = File.Exists(Path.Combine(dataDirectory, "routing.json")),
             DnsPolicy        = routing.Dns,
+            DomainStrategy   = routing.DomainStrategy,
             LogLevel         = Environment.GetEnvironmentVariable("ROVIA_LOG_LEVEL") ?? "info",
         };
     }

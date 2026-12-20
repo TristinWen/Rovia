@@ -10,6 +10,7 @@ public sealed record SingBoxOptions
     public string ListenAddress { get; init; } = "127.0.0.1";
     public int ListenPort { get; init; } = 2080;
     public SingBoxConnectionMode Mode { get; init; } = SingBoxConnectionMode.SystemProxy;
+    public string DomainStrategy { get; init; } = "as_is";
     public string TunStack { get; init; } = "mixed";
     public IReadOnlyList<RoutingRule> RoutingRules { get; init; } = [];
     public bool HasRoutingFile { get; init; }

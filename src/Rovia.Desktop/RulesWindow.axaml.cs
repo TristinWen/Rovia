@@ -11,6 +11,7 @@ namespace Rovia.Desktop;
 
 public partial class RulesWindow : Window
 {
+    private static readonly string[] Strategies = ["as_is", "prefer_ipv4", "prefer_ipv6", "ipv4_only", "ipv6_only"];
     private readonly RuleProfiles store;
     private readonly List<RoutingRule> rows = [];
     private RoutingConfiguration profile = new();
@@ -38,7 +39,11 @@ public partial class RulesWindow : Window
         EnabledBox.Content = Pick("Enabled", "启用");
         Alias.Watermark = Pick("Profile name", "规则集别名");
         ToolTip.SetTip(Priority, Pick("Profile sort order", "规则集排序"));
-        Ipv6.Content = Pick("Prefer IPv6", "优先 IPv6");
+        Ipv6.Content = Pick("DNS IPv6", "DNS 优先 IPv6");
+        Resolution.ItemsSource = new[] { Pick("Keep hostnames", "保留目标域名"), Pick("Prefer IPv4", "分流前优先 IPv4"),
+            Pick("Prefer IPv6", "分流前优先 IPv6"), Pick("IPv4 only", "分流前仅查 IPv4"), Pick("IPv6 only", "分流前仅查 IPv6") };
+        ToolTip.SetTip(Resolution, Pick("Resolving first sends DNS queries before matching blocked domains.",
+            "开启分流前解析时，被阻断的域名也可能先发出 DNS 查询。"));
         Outbound.ItemsSource = actions;
         Network.ItemsSource = new[] { "TCP + UDP", "TCP", "UDP" };
         Network.SelectedIndex = Outbound.SelectedIndex = 0;
@@ -66,6 +71,7 @@ public partial class RulesWindow : Window
         profile = value;
         Alias.Text = value.Name;
         Priority.Value = value.Order;
+        Resolution.SelectedIndex = Array.IndexOf(Strategies, value.DomainStrategy);
         Ipv6.IsChecked = value.Dns.PreferIpv6;
         rows.Clear();
         rows.AddRange(value.Rules);
@@ -161,6 +167,7 @@ public partial class RulesWindow : Window
     }
 
     private RoutingConfiguration Draft() => profile with { Name = Alias.Text?.Trim() ?? "",
+        DomainStrategy = Strategies[Resolution.SelectedIndex],
         Order = (int)(Priority.Value ?? 0), Rules = rows.ToArray(),
         Dns = profile.Dns with { PreferIpv6 = Ipv6.IsChecked == true } };
 

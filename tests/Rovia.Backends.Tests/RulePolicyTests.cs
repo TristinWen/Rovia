@@ -11,7 +11,7 @@ public class RulePolicyTests
     public void OrderedTunRulesRespectPortsAndSkipDisabledRows()
     {
         var json = new SingBoxConfigBuilder().Build(new ProxyNode { Protocol = ProxyProtocol.Trojan },
-            new() { Mode = SingBoxConnectionMode.Tun, RoutingRules = [
+            new() { Mode = SingBoxConnectionMode.Tun, DomainStrategy = "prefer_ipv4", RoutingRules = [
                 new() { Enabled = false, Domains = ["ignored.example"] },
                 new() { Networks = ["udp"], Ports = ["443"], Action = RouteAction.Block },
                 new() { RuleSets = ["geosite:google"] },
@@ -20,6 +20,8 @@ public class RulePolicyTests
         using var doc = JsonDocument.Parse(json);
         var route = doc.RootElement.GetProperty("route");
         var rows = route.GetProperty("rules").EnumerateArray().ToArray();
+        Assert.Contains(rows, r => r.GetProperty("action").GetString() == "resolve" &&
+            r.GetProperty("strategy").GetString() == "prefer_ipv4");
         var reject = Assert.Single(rows.Where(r => r.GetProperty("action").GetString() == "reject"));
         Assert.Equal(443, reject.GetProperty("port")[0].GetInt32());
         Assert.DoesNotContain("ignored.example", json);

@@ -46,7 +46,7 @@ public sealed class SingBoxConfigBuilder
             ["inbounds"] = BuildInbounds(options),
             ["outbounds"] = new JsonArray { outbound, new JsonObject { ["type"] = "direct", ["tag"] = "direct" } },
             ["dns"] = BuildDns(options.DnsPolicy),
-            ["route"] = BuildRoute(options.RoutingRules, options.Mode == SingBoxConnectionMode.Tun)
+            ["route"] = BuildRoute(options.RoutingRules, options.Mode == SingBoxConnectionMode.Tun, options.DomainStrategy)
         };
         return root.ToJsonString(JsonOptions);
     }
@@ -77,7 +77,7 @@ public sealed class SingBoxConfigBuilder
         };
     }
 
-    private static JsonObject BuildRoute(IReadOnlyList<RoutingRule> rules, bool tun)
+    private static JsonObject BuildRoute(IReadOnlyList<RoutingRule> rules, bool tun, string strategy)
     {
         JsonArray mapped = [];
         // Preserve first-match blocks on port 53. A matching allow still uses the tunnel resolver.
@@ -144,6 +144,12 @@ public sealed class SingBoxConfigBuilder
         if (tun)
         {
             mapped.Add(new JsonObject { ["inbound"] = "tun-in", ["port"] = 53, ["action"] = "hijack-dns" });
+        }
+        if (strategy != "as_is")
+        {
+            if (strategy is not ("prefer_ipv4" or "prefer_ipv6" or "ipv4_only" or "ipv6_only"))
+                throw new InvalidOperationException("Unknown route resolution strategy.");
+            mapped.Add(new JsonObject { ["action"] = "resolve", ["strategy"] = strategy });
         }
         foreach (JsonObject rule in ordinary) mapped.Add(rule);
         JsonObject route = new() { ["rules"] = mapped, ["final"] = "proxy", ["default_domain_resolver"] = "local" };
