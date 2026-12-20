@@ -20,6 +20,20 @@ public class QuicLinkTests
     }
 
     [Fact]
+    public void MixedBase64SubscriptionKeepsDistinctCredentialsAndSkipsMalformedEntries()
+    {
+        const string first = "hy2://token@node.example:443?obfs=salamander&obfs-password=mask";
+        string body = string.Join("\n", first, first.Replace("hy2:", "hysteria2:"),
+            first.Replace("token", "other"), $"tuic://{Guid.NewGuid()}:pass@node.example:443", "tuic://bad");
+        var importer = new Subscriptions.SubscriptionImporter(ProxyLinkParsers.CreateDefault());
+        var result = importer.Import(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(body)));
+        Assert.Equal(3, result.Nodes.Count);
+        Assert.Equal(1, result.DuplicateCount);
+        Assert.Single(result.Warnings);
+        Assert.All(result.Nodes, n => Assert.DoesNotContain("mask", n.Metadata.Values));
+    }
+
+    [Fact]
     public void ParsesV5()
     {
         var n = ProxyLinkParsers.Parse($"tuic://{Guid.NewGuid()}:a%3Ab@host:443?congestion_control=bbr");
