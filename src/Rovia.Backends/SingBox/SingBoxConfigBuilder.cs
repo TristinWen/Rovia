@@ -78,21 +78,53 @@ public sealed class SingBoxConfigBuilder
     {
         JsonArray mapped = [];
         // Preserve first-match blocks on port 53. A matching allow still uses the tunnel resolver.
-        bool orderedDns = tun && rules.Any(rule => rule.Action == RouteAction.Block);
+        Dictionary<string, string> tags = new();
+        JsonArray sets = [];
+        bool orderedDns = tun && rules.Any(rule => rule.Enabled && rule.Action == RouteAction.Block);
+        if (rules.Any(r => r.Enabled && r.Protocols.Count != 0))
+            mapped.Add(new JsonObject { ["action"] = "sniff", ["timeout"] = "300ms" });
         List<JsonObject> ordinary = [];
         foreach (RoutingRule rule in rules)
         {
-            if (rule.Domains.Count + rule.DomainSuffixes.Count + rule.IpCidrs.Count + rule.ProcessNames.Count == 0)
-                throw new InvalidOperationException("A routing rule must contain at least one matcher.");
+            if (!rule.Enabled) continue;
+            try { RulePolicy.Validate(rule); }
+            catch (ArgumentException e) { throw new InvalidOperationException(e.Message, e); }
             JsonObject result = new();
+            AddArray(result, "network", rule.Networks);
+            AddArray(result, "protocol", rule.Protocols);
+            AddArray(result, "inbound", rule.Inbounds);
+            if (rule.PrivateIp) result["ip_is_private"] = true;
+            var ranges = rule.Ports.Select(RulePolicy.Range).ToArray();
+            var exact = ranges.Where(p => p.Start == p.End).Select(p => (JsonNode?)JsonValue.Create(p.Start)).ToArray();
+            if (exact.Length > 0) result["port"] = new JsonArray(exact);
+            AddArray(result, "port_range", ranges.Where(p => p.Start != p.End).Select(p => $"{p.Start}:{p.End}").ToArray());
+            foreach (string source in rule.RuleSets)
+            {
+                if (tags.ContainsKey(source)) continue;
+                string tag = $"policy-{tags.Count}";
+                tags.Add(source, tag);
+                if (source.StartsWith("geoip:") || source.StartsWith("geosite:"))
+                {
+                    var parts = source.Split(':');
+                    string file = $"{parts[0]}-{parts[1]}";
+                    sets.Add(new JsonObject { ["tag"] = tag, ["type"] = "remote", ["format"] = "binary",
+                        ["url"] = $"https://raw.githubusercontent.com/SagerNet/sing-{parts[0]}/rule-set/{file}.srs",
+                        ["http_client"] = new JsonObject { ["detour"] = "proxy" } });
+                }
+                else sets.Add(new JsonObject { ["tag"] = tag, ["type"] = "local", ["path"] = source,
+                    ["format"] = source.EndsWith(".srs") ? "binary" : "source" });
+            }
+            AddArray(result, "rule_set", rule.RuleSets.Select(s => tags[s]).ToArray());
             AddArray(result, "domain", rule.Domains);
             AddArray(result, "domain_suffix", rule.DomainSuffixes);
             AddArray(result, "ip_cidr", rule.IpCidrs);
             AddArray(result, "process_name", rule.ProcessNames);
-            if (orderedDns)
+            if (orderedDns && (rule.Inbounds.Count == 0 || rule.Inbounds.Contains("tun-in")) &&
+                (ranges.Length == 0 || ranges.Any(p => p.Start <= 53 && p.End >= 53)))
             {
                 var dns = result.DeepClone().AsObject();
                 dns["inbound"] = "tun-in";
+                dns.Remove("port_range");
                 dns["port"] = 53;
                 dns["action"] = rule.Action == RouteAction.Block ? "reject" : "hijack-dns";
                 mapped.Add(dns);
@@ -112,6 +144,7 @@ public sealed class SingBoxConfigBuilder
         }
         foreach (JsonObject rule in ordinary) mapped.Add(rule);
         JsonObject route = new() { ["rules"] = mapped, ["final"] = "proxy", ["default_domain_resolver"] = "local" };
+        if (sets.Count > 0) route["rule_set"] = sets;
         // Keep the backend's own outbound connections off its virtual default route.
         if (tun) route["auto_detect_interface"] = true;
         return route;

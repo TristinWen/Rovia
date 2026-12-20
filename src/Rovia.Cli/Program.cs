@@ -694,7 +694,7 @@ internal static partial class RoviaCli
             ListenPort       = int.TryParse(Environment.GetEnvironmentVariable("ROVIA_LISTEN_PORT"), out int port) ? port : 2080,
             Mode             = Environment.GetEnvironmentVariable("ROVIA_MODE")?.Equals("tun", StringComparison.OrdinalIgnoreCase) == true
                 ? SingBoxConnectionMode.Tun : SingBoxConnectionMode.SystemProxy,
-            RoutingRules     = new ApplicationRouteStore(dataDirectory).Merge(routing.Rules),
+            RoutingRules     = new ApplicationRouteStore(dataDirectory).Merge(routing.Rules.Where(r => r.Enabled).ToArray()),
             HasRoutingFile   = File.Exists(Path.Combine(dataDirectory, "routing.json")),
             DnsPolicy        = routing.Dns,
             LogLevel         = Environment.GetEnvironmentVariable("ROVIA_LOG_LEVEL") ?? "info",
