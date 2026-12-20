@@ -26,8 +26,12 @@ internal static partial class RoviaCli
                 store.Remove(removed);
                 return Reply(new { activeUnchanged = true });
             case ["convert" or "check" or "save" or "apply", "--stdin"]:
+            {
                 char[] buffer = new char[1024 * 1024 + 1];
-                int count = await Console.In.ReadBlockAsync(buffer, 0, buffer.Length);
+                // PowerShell pipelines and agent clients send UTF-8 even when Windows uses an OEM code page.
+                using var reader = new StreamReader(Console.OpenStandardInput(), new System.Text.UTF8Encoding(false, true),
+                    detectEncodingFromByteOrderMarks: true);
+                int count = await reader.ReadBlockAsync(buffer, 0, buffer.Length);
                 if (count == buffer.Length) throw new InvalidDataException();
                 var config = RuleProfiles.Parse(new string(buffer, 0, count));
                 if (input[0] == "convert") return Reply(JsonSerializer.Deserialize<JsonElement>(RuleProfiles.Format(config)));
@@ -36,6 +40,7 @@ internal static partial class RoviaCli
                 return Reply(new { enabled = config.Rules.Count(r => r.Enabled),
                     direct = config.Rules.Any(r => r.Enabled && r.Action == RouteAction.Direct),
                     reconnectRequired = apply, saved = input[0] != "check" });
+            }
             default: return WriteAgentResult("rules", errorCode: "invalid_arguments", operationId: operationId);
         }
     }

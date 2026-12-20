@@ -6,6 +6,18 @@ namespace Rovia.Cli.Tests;
 public class RuleCommandsTests
 {
     [Fact]
+    public async Task ConversionPreservesUtf8AliasesAndDoesNotWriteFiles()
+    {
+        using CliFixture cli = new();
+        const string source = """[{"remarks":"最终代理","port":"0-65535","outboundTag":"proxy"}]""";
+        var (code, output) = await cli.RunAsync(["rules","convert","--stdin","--json"], source);
+        Assert.Equal(0, code);
+        using var response = JsonDocument.Parse(output);
+        Assert.Equal("最终代理", response.RootElement.GetProperty("result").GetProperty("Rules")[0].GetProperty("Name").GetString());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(cli.DirectoryPath));
+    }
+
+    [Fact]
     public async Task PreviewSaveAndActivateAreSeparate()
     {
         using CliFixture cli = new();
