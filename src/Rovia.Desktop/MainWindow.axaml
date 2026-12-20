@@ -193,7 +193,8 @@
           <TextBlock x:Name="EmptyLog" Grid.Row="1" Classes="subtle" Text="{x:Static local:Labels.Monitor}" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False" />
         </Grid>
       </Border>
-      <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="2,14">
+      <Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12" Margin="2,14">
+          <CheckBox x:Name="TrayToggle" Grid.Column="2" Content="{x:Static local:Labels.MinimizeToTray}"/>
         <TextBlock x:Name="MessageText" Classes="subtle" TextTrimming="CharacterEllipsis" />
         <TextBlock Grid.Column="1" x:Name="EndpointText" Classes="subtle" />
       </Grid>

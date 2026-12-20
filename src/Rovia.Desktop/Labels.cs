@@ -102,6 +102,7 @@ public static class Labels
     public static string Latency => Pick("Proxy latency", "代理延迟");
     public static string Download => Pick("Download", "下载速度");
     public static string LocalProxy => Pick("Local proxy", "本地代理");
+    public static string MinimizeToTray => Pick("Minimize to tray", "最小化到托盘");
     public static string Offline => Pick("Disconnected", "未连接");
     public static string Online => Pick("Connected", "已连接");
     public static string Unknown => Pick("Status unavailable", "状态未知");

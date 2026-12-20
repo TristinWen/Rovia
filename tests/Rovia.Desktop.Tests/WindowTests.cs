@@ -41,6 +41,21 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void TrayPreferenceIsOptInAndSurvivesRestarts()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        MainWindow window = new(_directory.FullName, _pipe);
+        Assert.False(window.TrayToggle.IsChecked);
+        window.TrayToggle.IsChecked = true;
+        window.Close();
+        MainWindow next = new(_directory.FullName, _pipe);
+        Assert.True(next.TrayToggle.IsChecked);
+        next.TrayToggle.IsChecked = false;
+        next.Close();
+        Assert.False(File.Exists(Path.Combine(_directory.FullName, "minimize-to-tray")));
+    }
+
+    [AvaloniaFact]
     public void RoutingPresetsRemainDraftsUntilSaved()
     {
         CultureInfo.CurrentUICulture = new("zh-CN");

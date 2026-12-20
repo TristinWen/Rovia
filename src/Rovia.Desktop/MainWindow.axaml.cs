@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         _library = new(directory);
         _runtime = new(directory, pipe);
         InitializeComponent();
+        SetupTray();
         LogList.ItemsSource = _events;
         ModeComboBox.SelectionChanged += (_, _) =>
         {
@@ -66,7 +67,7 @@ public partial class MainWindow : Window
         };
         _timer.Tick += async (_, _) =>
         {
-            if (WindowState != WindowState.Minimized)
+            if (WindowState != WindowState.Minimized || tray?.IsVisible == true)
                 await RefreshAsync();
         };
         RenderStatus();
@@ -168,6 +169,7 @@ public partial class MainWindow : Window
         ToolTip.SetTip(ModeComboBox, modeHint);
         StatusText.Text = _transition ? (Running ? Stopping : Connecting) :
             _unknown ? Unknown : online ? _state!.Switching ? Transition : Online : Offline;
+        UpdateTray();
         StatusDot.Fill = Brush.Parse(_transition || _unknown ? "#FFC571" : online ? "#56E6B2" : "#A3BBD6");
         RouteText.Text = _unknown ? Pick("Cannot confirm the runtime session.", "无法确认当前后台会话。") : online ? $"{_state!.NodeName}   ·   {_state.BackendName}" :
             empty ? EmptyHint : choosing ? Pick("Select a route or clear the search.", "请选择节点或清空搜索。") :
