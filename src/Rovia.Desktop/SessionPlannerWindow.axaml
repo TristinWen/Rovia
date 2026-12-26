@@ -1,0 +1,44 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Rovia.Desktop.SessionPlannerWindow" Width="810" Height="686" MinWidth="720" MinHeight="540"
+        WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
+  <Grid Margin="24,20" RowDefinitions="Auto,*,Auto" RowSpacing="16">
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock Classes="title" x:Name="Heading" FontSize="24"/>
+      <Button Grid.Column="1" Classes="flat" x:Name="CopyTemplate"/>
+    </Grid>
+    <ScrollViewer Grid.Row="1">
+      <StackPanel Spacing="14" Margin="0,0,6,0">
+        <Border Classes="panel" Padding="16"><StackPanel Spacing="10">
+          <TextBlock Classes="title" x:Name="ProjectLabel"/>
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBox x:Name="Folder" IsReadOnly="True" TextWrapping="NoWrap"/>
+            <Button x:Name="Browse" Grid.Column="1"/>
+            <Button x:Name="Reset" Grid.Column="2"/>
+          </Grid>
+          <TextBlock x:Name="Targets" Classes="subtle" TextWrapping="Wrap"/>
+        </StackPanel></Border>
+        <Border Classes="panel" Padding="16">
+          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="9">
+            <TextBlock x:Name="PrimaryLabel"/><TextBlock x:Name="BackupLabel" Grid.Column="1"/>
+            <ComboBox Grid.Row="1" HorizontalAlignment="Stretch" x:Name="Primary"/>
+            <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" x:Name="Backup"/>
+            <TextBlock Grid.Row="2" x:Name="RulesLabel"/>
+            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DurationLabel"/>
+            <ComboBox Grid.Row="3" HorizontalAlignment="Stretch" x:Name="Rules"/>
+            <ComboBox Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" x:Name="Duration"/>
+            <CheckBox x:Name="Deny" Grid.Row="4" Grid.ColumnSpan="2"/>
+            <CheckBox x:Name="Overlap" Grid.Row="6" Grid.ColumnSpan="2"/>
+            <CheckBox x:Name="Private" Grid.Row="5" Grid.ColumnSpan="2"/>
+          </Grid>
+        </Border>
+        <TextBlock Classes="subtle" TextWrapping="Wrap" x:Name="Hint"/>
+        <TextBox x:Name="Command" TextWrapping="Wrap" IsReadOnly="True" FontFamily="Consolas" MinHeight="64" Padding="11"/>
+        <TextBlock x:Name="Note" Foreground="#8CDEEE" TextWrapping="Wrap"/>
+      </StackPanel>
+    </ScrollViewer>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <Button x:Name="Preview" HorizontalAlignment="Left"/>
+      <Button x:Name="Copy" Classes="primary" Grid.Column="1"/>
+    </Grid>
+  </Grid>
+</Window>

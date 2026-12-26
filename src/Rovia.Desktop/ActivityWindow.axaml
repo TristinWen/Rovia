@@ -7,6 +7,7 @@
         <TextBlock Text="ROVIA   /   ACTIVITY" FontSize="11" LetterSpacing="2" Foreground="#70DDEC"/>
         <TextBlock Classes="title" FontSize="24" x:Name="Heading"/>
       </StackPanel>
+      <Button Grid.Column="1" x:Name="PlanTask" Classes="primary" VerticalAlignment="Center"/>
       <Button Grid.Column="2" x:Name="Reload" VerticalAlignment="Center"/>
     </Grid>
     <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="10">

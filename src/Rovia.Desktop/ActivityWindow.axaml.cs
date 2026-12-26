@@ -15,12 +15,15 @@ public partial class ActivityWindow : Window
     private bool _busy;
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
     private sealed record Row(string SessionId, DateTimeOffset StartedAt, string Mode, TaskPathEvidence Path,
-        string? Outcome, TaskEvent[]? Events);
+        string? Outcome, TaskEvent[]? Events, string? Standby);
     private Row[] _rows = [];
     private Row? Current => Items.SelectedIndex is int i && i >= 0 && i < _rows.Length ? _rows[i] : null;
 
     public ActivityWindow() : this(DesktopRuntime.DataDirectory) { }
-    internal ActivityWindow(string dir) : this(new DesktopRuntime(dir).RunAsync) { }
+    internal ActivityWindow(string dir) : this(new DesktopRuntime(dir).RunAsync)
+    {
+        PlanTask.Click += async (_, _) => await new SessionPlannerWindow(dir).ShowDialog(this);
+    }
     internal ActivityWindow(Func<CancellationToken, string[], Task<CommandResult>> run)
     {
         _run = run;
@@ -29,6 +32,7 @@ public partial class ActivityWindow : Window
         LiveLabel.Text = Pick("Running", "正在运行");
         RecordedLabel.Text = Pick("Recorded sessions", "已记录会话");
         LostLabel.Text = Pick("Route losses", "线路丢失");
+        PlanTask.Content = Pick("Plan a task", "规划任务");
         Reload.Content = Pick("Refresh", "刷新");
         Stop.Content = Pick("Stop this session", "停止此会话");
         Clear.Content = Pick("Clear timeline history", "清空时间线记录");
@@ -127,6 +131,7 @@ public partial class ActivityWindow : Window
             $"预期代理 {p.Expected}/{p.Samples}    其他本地 {p.OtherLoopback}    外部 {p.OffLoopback}") +
             "\n" + Pick($"Peak {p.PeakWorkingSetBytes / 1048576d:F1} MiB   CPU {p.CpuMs} ms   Children {p.Descendants}",
             $"峰值 {p.PeakWorkingSetBytes / 1048576d:F1} MiB    CPU {p.CpuMs} ms    子进程 {p.Descendants}");
+        if (row.Standby != null) Timeline.Children.Add(new TextBlock { Text = Describe(row.Standby) });
         foreach (var item in row.Events ?? [new(row.StartedAt, "running")])
             Timeline.Children.Add(new TextBlock { Text = $"{item.At.LocalDateTime:HH:mm:ss}      ·      {Describe(item.Code)}" });
     }
