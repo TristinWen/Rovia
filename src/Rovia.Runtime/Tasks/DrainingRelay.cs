@@ -10,6 +10,7 @@ namespace Rovia.Runtime.Tasks;
 public sealed class DrainingRelay : IAsyncDisposable
 {
     private readonly CancellationTokenSource _stop = new();
+    private CancellationTokenSource _streams = new();
     private readonly TcpListener _listener;
     private readonly object _gate = new();
     private readonly int _limit;
@@ -39,6 +40,7 @@ public sealed class DrainingRelay : IAsyncDisposable
         catch
         {
             _listener.Stop();
+            _streams.Dispose();
             _stop.Dispose();
             throw;
         }
@@ -47,37 +49,76 @@ public sealed class DrainingRelay : IAsyncDisposable
     public int Port { get; }
     public Task Completion { get; }
 
-    public void SwitchTo(int otherPort)
+    public void SwitchTo(int otherPort) => Switch(otherPort, retire: false);
+
+    // Only after confirmed transport loss. The application decides whether to retry.
+    internal void SwitchAndRetire(int otherPort) => Switch(otherPort, retire: true);
+
+    private void Switch(int otherPort, bool retire)
     {
         if (otherPort is < 1 or > 65535 || otherPort == Port)
             throw new ArgumentOutOfRangeException(nameof(otherPort));
+        CancellationTokenSource? prior = null;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_stop.IsCancellationRequested || _disposing != null, this);
-            Volatile.Write(ref _upstream, otherPort);
+            if (retire)
+            {
+                prior = _streams;
+                _streams = new();
+            }
+            _upstream = otherPort;
+        }
+        if (prior != null)
+        {
+            using (prior) prior.Cancel();
         }
     }
 
     // Stop forwarding new clients when the original listener has disappeared. Already accepted
     // streams retain their upstream. Resume only after the replacement has been verified.
-    internal void Pause() => Volatile.Write(ref _upstream, 0);
+    internal void Pause()
+    {
+        lock (_gate) _upstream = 0;
+    }
+
+    private bool Full(List<(CancellationToken Group, Task Forward)> active, CancellationToken group)
+    {
+        if (active.Count < _limit) return false;
+        // Reserve a full set of retry slots while old callbacks finish, but bound
+        // outstanding work even if a peer check blocks through repeated cutovers.
+        if (active.Count >= 2 * _limit) return true;
+        int count = 0;
+        foreach (var item in active)
+            if (item.Group == group && ++count >= _limit) return true;
+        return false;
+    }
 
     private async Task AcceptAsync(CancellationToken token)
     {
-        List<Task> active = [];
+        List<(CancellationToken Group, Task Forward)> active = [];
         try
         {
             while (!token.IsCancellationRequested)
             {
                 var client = await _listener.AcceptTcpClientAsync(token).ConfigureAwait(false);
-                int port = Volatile.Read(ref _upstream);
-                active.RemoveAll(t => t.IsCompletedSuccessfully);
-                if (port == 0 || active.Count >= _limit || token.IsCancellationRequested)
+                active.RemoveAll(item => item.Forward.IsCompletedSuccessfully);
+                int port;
+                CancellationToken group;
+                CancellationTokenSource stream;
+                lock (_gate)
                 {
-                    client.Dispose();
-                    continue;
+                    // Pin the port and subscribe to its retirement in one operation.
+                    port = _upstream;
+                    group = _streams.Token;
+                    if (port == 0 || Full(active, group) || token.IsCancellationRequested)
+                    {
+                        client.Dispose();
+                        continue;
+                    }
+                    stream = CancellationTokenSource.CreateLinkedTokenSource(group);
                 }
-                active.Add(ForwardAsync(client, port, token));
+                active.Add((group, ForwardAsync(client, port, stream)));
             }
         }
         catch (Exception ex) when (token.IsCancellationRequested &&
@@ -86,24 +127,39 @@ public sealed class DrainingRelay : IAsyncDisposable
         {
             _stop.Cancel();
             _listener.Stop();
-            await Task.WhenAll(active).ConfigureAwait(false);
+            CancellationTokenSource remaining;
+            lock (_gate) remaining = _streams;
+            using (remaining) remaining.Cancel();
+            await Task.WhenAll(active.Select(item => item.Forward)).ConfigureAwait(false);
         }
     }
 
-    private async Task ForwardAsync(TcpClient client, int port, CancellationToken stop)
+    private async Task ForwardAsync(TcpClient client, int port, CancellationTokenSource stream)
     {
+        using (stream)
         using (client)
         using (var upstream = new TcpClient(AddressFamily.InterNetwork))
-        using (var stream = CancellationTokenSource.CreateLinkedTokenSource(stop))
+        // A synchronous peer check cannot observe cancellation. Close the underlying
+        // sockets even if that check is still running or a read is stalled.
+        using (stream.Token.UnsafeRegister(static socket => ((Socket)socket!).Dispose(), client.Client))
+        using (stream.Token.UnsafeRegister(static socket => ((Socket)socket!).Dispose(), upstream.Client))
         {
             try
             {
                 client.NoDelay = upstream.NoDelay = true;
-                await upstream.ConnectAsync(IPAddress.Loopback, port, stream.Token).ConfigureAwait(false);
+                var connect = upstream.ConnectAsync(IPAddress.Loopback, port, stream.Token);
+                // A synchronously completed loopback connect must not run a blocking
+                // identity check inline on the accept loop.
+                if (_verifyPeer != null)
+                    await connect.AsTask().ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+                else
+                    await connect.ConfigureAwait(false);
+                stream.Token.ThrowIfCancellationRequested();
                 // Check this exact established connection before forwarding a single byte. A listening
                 // port can change owners between the health poll and ConnectAsync.
                 if (_verifyPeer != null && (upstream.Client.LocalEndPoint is not IPEndPoint source ||
                     !source.Address.Equals(IPAddress.Loopback) || !_verifyPeer(port, source.Port))) return;
+                stream.Token.ThrowIfCancellationRequested();
                 var inbound = client.GetStream();
                 var outbound = upstream.GetStream();
                 await Task.WhenAll(Copy(inbound, outbound, upstream.Client, stream),

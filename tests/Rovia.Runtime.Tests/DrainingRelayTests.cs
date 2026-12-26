@@ -67,6 +67,153 @@ public sealed class DrainingRelayTests
     }
 
     [Fact]
+    public async Task RetirementFreesSaturatedSlotsForImmediateRetriesWithoutReplayingOldBytes()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var token = timeout.Token;
+        using var first = Sink();
+        using var second = Sink();
+        await using var relay = new DrainingRelay(Port(first), maxConnections: 2);
+        using var a = new TcpClient();
+        using var b = new TcpClient();
+        await a.ConnectAsync(IPAddress.Loopback, relay.Port, token);
+        using var left = await first.AcceptTcpClientAsync(token);
+        await b.ConnectAsync(IPAddress.Loopback, relay.Port, token);
+        using var stalled = await first.AcceptTcpClientAsync(token);
+        await ExpectAsync(a, left, 1, token);
+        await ExpectAsync(b, stalled, 2, token);
+        b.Client.Shutdown(SocketShutdown.Send);
+        await ClosedAsync(stalled, token);
+
+        relay.Pause();
+        Assert.Throws<ArgumentOutOfRangeException>(() => relay.SwitchAndRetire(relay.Port));
+        await ExpectAsync(a, left, 3, token);
+        relay.SwitchAndRetire(Port(second));
+
+        using var retry = new TcpClient();
+        await retry.ConnectAsync(IPAddress.Loopback, relay.Port, token);
+        using var right = await second.AcceptTcpClientAsync(token);
+        await ExpectAsync(retry, right, 4, token);
+        await ExpectAsync(right, retry, 5, token);
+        await ClosedAsync(a, token);
+        await ClosedAsync(left, token);
+        await ClosedAsync(b, token);
+        Assert.False(first.Pending());
+        Assert.False(second.Pending());
+        Assert.False(relay.Completion.IsCompleted);
+    }
+
+    [Fact]
+    public async Task RetirementDisconnectsDuringPeerVerificationAndReleasesTheSlotBeforeVerificationReturns()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var token = timeout.Token;
+        using var first = Sink();
+        using var second = Sink();
+        using var release = new ManualResetEventSlim();
+        TaskCompletionSource verifying = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int primary = Port(first);
+        await using var relay = new DrainingRelay(primary, 1, 0, (port, _) =>
+        {
+            if (port != primary) return true;
+            verifying.TrySetResult();
+            release.Wait(token);
+            return true;
+        });
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, relay.Port, token);
+        using var peer = await first.AcceptTcpClientAsync(token);
+        try
+        {
+            await verifying.Task.WaitAsync(token);
+            await client.GetStream().WriteAsync(new byte[] { 7, 8 }, token);
+            await Task.Run(() => relay.SwitchAndRetire(Port(second))).WaitAsync(token);
+            await ClosedAsync(peer, token);
+            await ClosedAsync(client, token);
+            using var retry = new TcpClient();
+            await retry.ConnectAsync(IPAddress.Loopback, relay.Port, token);
+            using var replacement = await second.AcceptTcpClientAsync(token);
+            await ExpectAsync(retry, replacement, 9, token);
+            Assert.False(second.Pending());
+        }
+        finally { release.Set(); }
+    }
+
+    [Fact]
+    public async Task RepeatedRetirementBoundsBlockedVerifiersAndPauseDoesNotAcceptNewStreams()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        using var first = Sink();
+        using var second = Sink();
+        using var release = new ManualResetEventSlim();
+        TaskCompletionSource one = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource two = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int checks = 0;
+        await using var relay = new DrainingRelay(Port(first), 1, 0, (_, _) =>
+        {
+            (Interlocked.Increment(ref checks) == 1 ? one : two).TrySetResult();
+            release.Wait(token);
+            return true;
+        });
+        try
+        {
+            relay.Pause();
+            using var paused = new TcpClient();
+            await paused.ConnectAsync(IPAddress.Loopback, relay.Port, token);
+            await ClosedAsync(paused, token);
+            Assert.False(first.Pending());
+            relay.SwitchTo(Port(first));
+            using var a = new TcpClient();
+            await a.ConnectAsync(IPAddress.Loopback, relay.Port, token);
+            await one.Task.WaitAsync(token);
+            relay.SwitchAndRetire(Port(second));
+            using var b = new TcpClient();
+            await b.ConnectAsync(IPAddress.Loopback, relay.Port, token);
+            await two.Task.WaitAsync(token);
+            relay.SwitchAndRetire(Port(first));
+            using var extra = new TcpClient();
+            await extra.ConnectAsync(IPAddress.Loopback, relay.Port, token);
+            await ClosedAsync(extra, token);
+            Assert.Equal(2, Volatile.Read(ref checks));
+        }
+        finally { release.Set(); }
+    }
+
+    [Fact]
+    public async Task ConcurrentDisposalAndRetirementCloseBlockedReadsAndPreventFurtherSwitches()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var token = timeout.Token;
+        using var first = Sink();
+        using var second = Sink();
+        await using var relay = new DrainingRelay(Port(first));
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, relay.Port, token);
+        using var peer = await first.AcceptTcpClientAsync(token);
+        await ExpectAsync(client, peer, 42, token);
+        TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task Retire()
+        {
+            await start.Task;
+            try { relay.SwitchAndRetire(Port(second)); }
+            catch (ObjectDisposedException) { }
+        }
+        async Task Dispose()
+        {
+            await start.Task;
+            await relay.DisposeAsync();
+        }
+        var both = Task.WhenAll(Retire(), Dispose());
+        start.SetResult();
+        await both.WaitAsync(token);
+        await ClosedAsync(peer, token);
+        await ClosedAsync(client, token);
+        Assert.True(relay.Completion.IsCompletedSuccessfully);
+        Assert.Throws<ObjectDisposedException>(() => relay.SwitchAndRetire(Port(second)));
+    }
+
+    [Fact]
     public async Task RejectedPeerReceivesNoPayloadEvenWhenClientHasBufferedWrites()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
