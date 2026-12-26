@@ -285,3 +285,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3 · Read the supported VLESS and pinned HY2 database rows without writing to the original database. Pass links through stdin and verify protected storage and active rule counts before activation.
 - R15.3 · Opt in to adopting a matching numeric loopback endpoint after transport verification. Preserve the original behavior for other ports, PAC settings and regular sessions.
 - R15.3 · Try the selected healthy node first and retain the order of remaining candidates. Leave automatic verification and fallback in place when the preferred node is absent or offline.
+- R15.3 · Wait for v2rayN to release its verified listener and test Rovia before enabling login startup. Keep UAC consent for TUN and restore the original client on a failed handoff.
