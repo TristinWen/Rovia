@@ -251,3 +251,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.1 · Discard earlier health failures and probe again after a long polling pause.
 - R15.1 · Reject standby verification results that outlive the elapsed time budget.
 - R15.1 · Separate stream and first-byte trials, omitting partial failed timings from latency summaries.
+- R15.1 · Require recent trial evidence and explain eligibility in the desktop and CLI.

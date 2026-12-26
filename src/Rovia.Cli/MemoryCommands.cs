@@ -34,7 +34,7 @@ internal static partial class RoviaCli
         }
         else if (words.Length != 0) throw new ArgumentException();
         return WriteAgentResult("memory", new { mode = MemoryMode(directory), access, evidence,
-            maxReceipts = WorkloadHistory.Limit, halfLifeDays = 7, authorizesLaunch = false }, operationId: id);
+            maxReceipts = WorkloadHistory.Limit, halfLifeDays = RouteMemory.HalfLifeDays, authorizesLaunch = false }, operationId: id);
     }
 
     private static ProxyNode[] PreferMeasured(ProxyNode[] nodes, WorkloadRequest request, string directory)

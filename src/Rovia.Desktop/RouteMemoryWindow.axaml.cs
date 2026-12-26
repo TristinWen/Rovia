@@ -45,8 +45,8 @@ public partial class RouteMemoryWindow : Window
         StopsLabel.Text = Pick("Interrupted", "中断次数");
         ScoreLabel.Text = Pick("Score", "评分");
         ConfidenceLabel.Text = Pick("Evidence", "样本可信度");
-        EvidenceHint.Text = Pick("Timings in ms. Ranking requires 3 trials with combined weight ≥ 2. Passes use current limits. Every launch still requires fresh checks.",
-            "耗时单位为毫秒。至少 3 次采样且累计权重达到 2 才参与排序。按当前阈值复判，每次启动仍需重新验收。");
+        EvidenceHint.Text = Pick("Timings in ms. Ranking requires 3 trials, at least one in the last 7 days, and total weight ≥ 2. Each launch requires fresh checks.",
+            "耗时单位为毫秒。至少 3 次采样，其中近 7 天至少 1 次，累计权重达到 2 才参与排序。每次启动仍需重新验收。");
         Mode.SelectionChanged += (_, _) => DescribeMode();
         Plans.SelectionChanged += async (_, _) => { if (!_busy) await UpdateAsync(); };
         Opened += async (_, _) => await UpdateAsync(reload: true);

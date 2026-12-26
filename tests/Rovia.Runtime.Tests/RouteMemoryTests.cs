@@ -22,6 +22,23 @@ public class RouteMemoryTests
     }
 
     [Fact]
+    public void AnOldBurstOfTrialsCannotQualifyWithoutRecentEvidence()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var old = Enumerable.Range(0, 12).Select(_ => Sample(now.AddDays(-14), "old", 80));
+        var rows = old.Append(Sample(now.AddSeconds(10), "old", 90));
+        var evidence = Assert.Single(RouteMemory.Summarize(rows, new(1, [new("model", 500)]), "target", now));
+        Assert.Equal(12, evidence.Samples);
+        Assert.False(evidence.Qualified);
+        Assert.Equal(0, evidence.RecentSamples);
+        Assert.Equal(3, evidence.EffectiveWeight);
+        var fresh = Assert.Single(RouteMemory.Summarize(rows.Append(Sample(now.AddDays(-7), "old", 80)),
+            new(1, [new("model", 500)]), "target", now));
+        Assert.Equal(1, fresh.RecentSamples);
+        Assert.True(fresh.Qualified);
+    }
+
+    [Fact]
     public void FailedServicesDoNotContributePartialLatencyMeasurements()
     {
         var now = DateTimeOffset.UtcNow;
