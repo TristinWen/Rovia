@@ -18,8 +18,8 @@ The script publishes self-contained Windows x64 binaries to a fresh staging dire
 
 Every archive entry is extracted and compared to its staged SHA-256. Both packaged CLIs run local runtime-info, capabilities, workloads and receipts checks with isolated data directories. These checks do not connect to a proxy or launch the GUI.
 
-The current build produces Rovia-win-x64-R15.2.zip and a .zip.sha256 sidecar. The filename and quick start use the version prefix from Directory.Build.props. Packaging checks the desktop assembly and both CLI copies against that version. Compare the hash with an independently trusted value before running the package. A matching sidecar alone does not authenticate the publisher.
+The current build produces Rovia-win-x64-R15.3.1.zip and a .zip.sha256 sidecar. The filename and quick start use the version prefix from Directory.Build.props. Packaging checks the desktop assembly and both CLI copies against that version. Compare the hash with an independently trusted value before running the package. A matching sidecar alone does not authenticate the publisher.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\Rovia-win-x64-R15.2.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\Rovia-win-x64-R15.3.1.zip
 ```

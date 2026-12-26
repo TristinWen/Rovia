@@ -291,3 +291,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3 · Require matching host, backend, listener, session identity and Windows proxy settings for read-only status. Allow active proxy tasks without granting management access or claiming live route health.
 - R15.3 · Bind the task listener before starting either upstream transport. Reject early connections and release the reserved port if either route fails verification.
 - R15.3 · Resolve the managed entry point only for framework-dependent launches. Keep standalone and portable hosts independent of embedded assembly locations.
+- R15.3 · Include read-only host verification and early standby listener reservation. Allow the primary installer to accept either tested R15.3 build.

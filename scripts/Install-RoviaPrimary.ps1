@@ -56,7 +56,7 @@ foreach ($script in 'Watch-Rovia.ps1','Start-RoviaPrimary.ps1','Request-Rovia.ps
 }
 [IO.File]::WriteAllText("$target\primary.json", ($plan | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 $runtime = & "$target\rovia.exe" runtime-info | ConvertFrom-Json
-if ($runtime.ProductVersion -ne '15.3.0.0') { throw 'Unexpected installed version' }
+if ($runtime.ProductVersion -notin '15.3.0.0','15.3.1.0') { throw 'Unexpected installed version' }
 $shell = New-Object -ComObject WScript.Shell
 foreach ($key in $links.Keys) {
     $link = $shell.CreateShortcut($links[$key])
