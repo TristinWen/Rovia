@@ -220,8 +220,13 @@ internal static partial class RoviaCli
             RedirectStandardOutput = true
         };
         if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase))
-            startInfo.ArgumentList.Add(Assembly.GetEntryAssembly()?.Location
-                ?? throw new InvalidOperationException("Unable to locate the Rovia CLI assembly."));
+        {
+            // Only the framework-dependent entry uses a DLL argument. A single-file executable
+            // is its own launcher and has no assembly location on disk.
+            string assembly = Path.Combine(AppContext.BaseDirectory, "rovia.dll");
+            if (!File.Exists(assembly)) throw new InvalidOperationException("Unable to locate the Rovia CLI assembly.");
+            startInfo.ArgumentList.Add(assembly);
+        }
         startInfo.ArgumentList.Add(automatic ? "host-auto" : "host");
         if (automatic && args.Contains("--stable"))
             startInfo.Environment["ROVIA_ROUTE_POLICY"] = "stable";
