@@ -31,9 +31,12 @@ public sealed class TaskIncidentHistoryTests : IDisposable
             await sampled.Task.WaitAsync(TimeSpan.FromSeconds(5));
             switch (outcome)
             {
-                case "exit-zero": host.Finish(0); break;
+                case "exit-zero": Assert.Equal(0, await host.ObserveExitAsync(Task.FromResult(0))); break;
                 case "exit-error": host.Finish(1); break;
-                case "route-lost": host.RouteLost(); break;
+                case "route-lost":
+                    await Assert.ThrowsAsync<TaskRouteException>(() => host.ObserveExitAsync(
+                        Task.FromException<int>(new TaskRouteException("route_changed"))));
+                    break;
                 case "cancelled": lifetime.Cancel(); break;
             }
         }

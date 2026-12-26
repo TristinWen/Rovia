@@ -22,7 +22,7 @@ internal static partial class RoviaCli
             "sessions" or "status" or "disconnect" when operation == "sessions" || prefix.Contains("--session") => true,
             "diagnose" when prefix.Contains("--target") => true,
             "privacy" => true,
-            "doctor" or "memory" or "check" or "rules" or "apps" or "guard" or "receipts" or "workloads" => true,
+            "doctor" or "memory" or "check" or "paths" or "incident" or "rules" or "apps" or "guard" or "receipts" or "workloads" => true,
             _ => false
         };
         if (!handled) return null;
@@ -44,6 +44,8 @@ internal static partial class RoviaCli
                 "doctor" => Doctor(command, directory, operationId),
                 "memory" => MemoryCommand(command, directory, operationId),
                 "check" => CheckWorkspace(command, directory, operationId),
+                "paths" => PathCommand(command, directory, operationId),
+                "incident" => IncidentCommand(command, directory, operationId),
                 "rules" => await RulesAsync(command, directory, operationId),
                 "apps" => AppRules(command, directory, operationId),
                 "guard" => Guard(command, operationId),

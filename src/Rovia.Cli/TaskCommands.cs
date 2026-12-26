@@ -87,7 +87,7 @@ internal static partial class RoviaCli
                     taskPolicy = request.Policy != null,
                     request.DurationMs,
                     request.AcceptSystemConflict,
-                    recordsIncidents = !checkOnly && !request.SkipHistory,
+                    savesIncident = !checkOnly && !request.SkipHistory,
                     systemProxyConflict = systemConflict,
                     codexProxyConflict = pinned,
                     launchAllowed = conflict is null,
@@ -126,7 +126,9 @@ internal static partial class RoviaCli
             int exit;
             try
             {
-                await using TaskSessionHost host = new(sessions, sessionId, shared?.Host?.ProxyRemoteDns ?? routing.DnsPolicy.ProxyRemoteQueries, lifetime);
+                await using TaskSessionHost host = new(sessions, sessionId, shared?.Host?.ProxyRemoteDns ?? routing.DnsPolicy.ProxyRemoteQueries, lifetime,
+                    samplePath: Rovia.Platform.Windows.Proxy.WindowsTaskPath.Sample,
+                    recordHistory: !checkOnly && !request.SkipHistory);
                 startup.Token.ThrowIfCancellationRequested();
                 if (request.SystemProxy && !checkOnly) Console.Error.WriteLine("External Windows proxy. Its DNS and upstream policies are unknown.");
                 if (!checkOnly) Console.Error.WriteLine($"Rovia task {sessionId}, operation {operationId}. {TaskCoverage}");
@@ -139,8 +141,8 @@ internal static partial class RoviaCli
                     host.Ready(route);
                 }
                 if (shared is not null)
-                    exit = await OnSharedRouteAsync(dataDirectory, shared, request, checkOnly, startup.Token, lifetime.Token,
-                        Ready, () => launched = true);
+                    exit = await host.ObserveExitAsync(OnSharedRouteAsync(dataDirectory, shared, request, checkOnly, startup.Token, lifetime.Token,
+                        Ready, () => launched = true));
                 else
                 {
                     ProxyBackendRouter CreateTaskBackend(int port) => new(dataDirectory,
@@ -163,8 +165,8 @@ internal static partial class RoviaCli
                     TaskRouteRunner runner = new(CreateTaskBackend, new MultiTargetEgressVerifier(new HttpEgressProbe()),
                         host.ClearBackendConfigs);
                     if (gate is not null) candidates = PreferMeasured(candidates.Take(WorkloadGate.CandidateLimit).ToArray(), request, dataDirectory);
-                    exit = await runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, Ready,
-                        checkOnly: checkOnly, onLaunched: () => launched = true, workload: gate);
+                    exit = await host.ObserveExitAsync(runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, Ready,
+                        checkOnly: checkOnly, onLaunched: () => launched = true, workload: gate));
                 }
             }
             finally

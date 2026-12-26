@@ -224,3 +224,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R7 · Review network diagnostics and encrypted repair previews in Desktop.
 - R12 · Preview per-session policies and limit child lifetime independently of startup. Require explicit acknowledgement of Windows proxy overlap and retain Codex override checks.
 - R10 · Keep bounded, local task timelines with event codes and optional recording.
+- R10 · Track TCP observations and process outcomes for isolated and borrowed sessions. Honor history opt-outs without starting clients during previews.

@@ -84,6 +84,21 @@ public sealed class TaskSessionHost : IAsyncDisposable
             _collector = Task.Run(() => CollectAsync(route, _control.Token));
     }
 
+    public async Task<int> ObserveExitAsync(Task<int> completion)
+    {
+        try
+        {
+            int result = await completion;
+            Finish(result);
+            return result;
+        }
+        catch (TaskRouteException ex) when (ex.Code is "route_changed" or "interrupted")
+        {
+            RouteLost();
+            throw;
+        }
+    }
+
     public void Finish(int exitCode) => _outcome = exitCode == 0 ? "exit-zero" : "exit-error";
     public void RouteLost() => _outcome = "route-lost";
 
