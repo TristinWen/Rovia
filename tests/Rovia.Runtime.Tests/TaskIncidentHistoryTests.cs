@@ -53,6 +53,43 @@ public sealed class TaskIncidentHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task MissingSamplesRecordOneGapAndRecoverWithoutInventingPeers()
+    {
+        var store = new TaskSessionStore(_root.FullName);
+        var id = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(store.SessionDirectory(id));
+        using var lifetime = new CancellationTokenSource();
+        using var process = Process.GetCurrentProcess();
+        var recovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var window = new Stopwatch();
+        TaskPathSample? Sample(TaskRoute route)
+        {
+            if (!window.IsRunning)
+            {
+                window.Start();
+                return new(true, false, false, 0, 1024, 50);
+            }
+            if (window.Elapsed < TimeSpan.FromSeconds(6) || recovered.Task.IsCompleted) return null;
+            recovered.SetResult();
+            return new(false, true, false, 0, 512, 75);
+        }
+
+        await using (var host = new TaskSessionHost(store, id, false, lifetime, Sample, recordHistory: true))
+        {
+            host.Ready(new("test", 45152, DateTimeOffset.UtcNow, 1, Child: TaskProcess.Capture(process)));
+            await recovered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            host.Finish(0);
+        }
+        var row = Assert.Single(new TaskIncidentHistory(_root.FullName).Read());
+        Assert.Single(row.Events, e => e.Code == "sampling-gap");
+        Assert.Equal(2, row.Path.Samples);
+        Assert.Equal(1, row.Path.Expected);
+        Assert.Equal(1, row.Path.OtherLoopback);
+        Assert.Equal(0, row.Path.OffLoopback);
+        Assert.Equal("exit-zero", row.Outcome);
+    }
+
+    [Fact]
     public async Task DoesNotStoreOptedOutOrUnlaunchedSessions()
     {
         var store = new TaskSessionStore(_root.FullName);

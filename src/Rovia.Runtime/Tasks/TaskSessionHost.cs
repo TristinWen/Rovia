@@ -162,20 +162,27 @@ public sealed class TaskSessionHost : IAsyncDisposable
     private async Task CollectAsync(TaskRoute route, CancellationToken token)
     {
         DateTimeOffset published = default;
-        DateTimeOffset prior = DateTimeOffset.UtcNow;
+        DateTimeOffset lastObservation = DateTimeOffset.UtcNow;
+        bool gapReported = false;
         try
         {
             for (int i = 0; !token.IsCancellationRequested; i++)
             {
-                var tick = DateTimeOffset.UtcNow;
-                if (tick - prior > TimeSpan.FromSeconds(5)) Note("sampling-gap");
-                prior = tick;
                 var sample = _samplePath!(route);
+                var now = DateTimeOffset.UtcNow;
+                // A null read (e.g. unavailable TCP tables) is not an empty snapshot.
+                // Count a prolonged loss of observations once, including a stall inside the sampler.
+                if (!gapReported && now - lastObservation > TimeSpan.FromSeconds(5))
+                {
+                    Note("sampling-gap");
+                    gapReported = true;
+                }
                 if (sample != null)
                 {
+                    lastObservation = now;
+                    gapReported = false;
                     lock (_gate)
                     {
-                        DateTimeOffset now = DateTimeOffset.UtcNow;
                         var before = _current.Path ?? new TaskPathEvidence();
                         var path = before.Add(sample, now);
                         _current = _current with { Path = path };
