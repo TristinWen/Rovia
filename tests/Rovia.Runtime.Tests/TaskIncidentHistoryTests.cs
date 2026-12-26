@@ -52,6 +52,49 @@ public sealed class TaskIncidentHistoryTests : IDisposable
         Assert.DoesNotContain("processId", report);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task StopWhileAwaitingChildExitCannotBecomeANormalExit(int exitCode)
+    {
+        var store = new TaskSessionStore(_root.FullName);
+        var id = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(store.SessionDirectory(id));
+        using var lifetime = new CancellationTokenSource();
+        using var process = Process.GetCurrentProcess();
+        await using (var host = new TaskSessionHost(store, id, false, lifetime, recordHistory: true))
+        {
+            host.Ready(new("test", 45152, DateTimeOffset.UtcNow, 1, Child: TaskProcess.Capture(process)));
+            var exit = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var observed = host.ObserveExitAsync(exit.Task);
+            lifetime.Cancel();
+            exit.SetResult(exitCode);
+            var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => observed);
+            Assert.Equal(lifetime.Token, cancelled.CancellationToken);
+        }
+        var row = Assert.Single(new TaskIncidentHistory(_root.FullName).Read());
+        Assert.Equal("cancelled", row.Outcome);
+        Assert.Equal("cancelled", row.Events[^1].Code);
+        Assert.Null(store.Find(id));
+    }
+
+    [Theory]
+    [InlineData("cleanup_failed")]
+    [InlineData("interrupted")]
+    public async Task StopDoesNotMaskRunnerFailure(string code)
+    {
+        var store = new TaskSessionStore(_root.FullName);
+        var id = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(store.SessionDirectory(id));
+        using var lifetime = new CancellationTokenSource();
+        await using var host = new TaskSessionHost(store, id, false, lifetime);
+        var failure = new TaskRouteException(code);
+        lifetime.Cancel();
+        var error = await Assert.ThrowsAsync<TaskRouteException>(() =>
+            host.ObserveExitAsync(Task.FromException<int>(failure)));
+        Assert.Same(failure, error);
+    }
+
     [Fact]
     public async Task MissingSamplesRecordOneGapAndRecoverWithoutInventingPeers()
     {

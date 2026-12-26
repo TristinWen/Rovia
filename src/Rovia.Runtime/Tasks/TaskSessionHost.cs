@@ -90,6 +90,9 @@ public sealed class TaskSessionHost : IAsyncDisposable
         try
         {
             int result = await completion;
+            // A child can exit on Ctrl+C before the runner sees the cancelled poll.
+            // Wait for runner cleanup and propagate its failures before classifying the exit.
+            _lifetime.ThrowIfCancellationRequested();
             Finish(result);
             return result;
         }
