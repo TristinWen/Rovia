@@ -302,3 +302,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3.1 · Verify the archive, protected installation and unchanged listener before activating sign-in. Switch shortcuts only after the real task reuses the live host and preserve the running sampler.
 - R15.3.1 · Describe login scope, protected management, rollback and the observation deadline. Record tray reuse and distinguish proxy continuity from verified Codex task completion.
 - R15.3.1 · Verify the scheduled task reused the active tunnel and repeated startup kept one tray and sampler. Record the installed Codex workflow and distinguish live checks from a cold Windows sign-in.
+- R15.3.1 · Use native Windows approval for the installed Open action and preserve startup and rollback shortcuts. Repair existing management links without restarting the tunnel and reject unrelated targets.

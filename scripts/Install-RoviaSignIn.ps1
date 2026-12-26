@@ -1,12 +1,13 @@
 #requires -Version 5.1
 # Upgrade an existing R15.3 primary installation without disconnecting its host.
 # Run from an ordinary 64-bit Windows PowerShell window. Only the installation stage needs UAC.
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Install')]
 param(
-    [Parameter(Mandatory)][string]$Archive,
-    [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$Sha256,
-    [switch]$CheckOnly,
-    [switch]$InstallHost
+    [Parameter(Mandatory,ParameterSetName='Install')][string]$Archive,
+    [Parameter(Mandatory,ParameterSetName='Install')][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$Sha256,
+    [Parameter(ParameterSetName='Install')][switch]$CheckOnly,
+    [Parameter(ParameterSetName='Install')][switch]$InstallHost,
+    [Parameter(Mandatory,ParameterSetName='Repair')][switch]$RepairManagement
 )
 $ErrorActionPreference = 'Stop'
 $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Rovia\R15.3'
@@ -21,19 +22,21 @@ $env:PSModulePath = "$PSHOME\Modules"
 $env:PATH = "$env:SystemRoot\System32;$PSHOME"
 $plan = Get-Content -Raw -Encoding UTF8 -LiteralPath "$root\primary.json" | ConvertFrom-Json
 if ($plan.sid -ne $identity.User.Value -or !(Test-Path -LiteralPath "$root\primary.enabled")) { throw 'Primary inactive or owned by another user' }
-$Archive = (Get-Item -LiteralPath $Archive).FullName
-if ($Archive.Contains('"') -or (Get-FileHash -LiteralPath $Archive).Hash -ne $Sha256) { throw 'Archive changed' }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$package = [IO.Compression.ZipFile]::OpenRead($Archive)
-try {
-    foreach ($part in 'Rovia.Desktop.exe','Rovia.Desktop.dll','rovia.exe','rovia.dll','runtime/rovia.exe',
-        'runtime/rovia.dll','scripts/RoviaSignIn.ps1','scripts/Start-RoviaHost.ps1','scripts/Start-RoviaTray.ps1',
-        'scripts/Start-RoviaPrimary.ps1') {
-        if (!$package.GetEntry("Rovia/$part")) { throw 'Package lacks R15.3.1 sign-in support' }
+if (!$RepairManagement) {
+    $Archive = (Get-Item -LiteralPath $Archive).FullName
+    if ($Archive.Contains('"') -or (Get-FileHash -LiteralPath $Archive).Hash -ne $Sha256) { throw 'Archive changed' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $package = [IO.Compression.ZipFile]::OpenRead($Archive)
+    try {
+        foreach ($part in 'Rovia.Desktop.exe','Rovia.Desktop.dll','rovia.exe','rovia.dll','runtime/rovia.exe',
+            'runtime/rovia.dll','scripts/RoviaSignIn.ps1','scripts/Start-RoviaHost.ps1','scripts/Start-RoviaTray.ps1',
+            'scripts/Start-RoviaPrimary.ps1') {
+            if (!$package.GetEntry("Rovia/$part")) { throw 'Package lacks R15.3.1 sign-in support' }
+        }
+    } finally { $package.Dispose() }
+    foreach ($reserved in $app,"$root\upgrade-15.3.1.zip","$root\upgrade-15.3.1","$root\before-sign-in.ps1","$root\sign-in.enabled") {
+        if (Test-Path -LiteralPath $reserved) { throw 'Existing installation or unfinished upgrade. Check upgrade.log.' }
     }
-} finally { $package.Dispose() }
-foreach ($reserved in $app,"$root\upgrade-15.3.1.zip","$root\upgrade-15.3.1","$root\before-sign-in.ps1","$root\sign-in.enabled") {
-    if (Test-Path -LiteralPath $reserved) { throw 'Existing installation or unfinished upgrade. Check upgrade.log.' }
 }
 $login = Join-Path ([Environment]::GetFolderPath('Startup')) 'Rovia R15.3.lnk'
 $desk = [Environment]::GetFolderPath('DesktopDirectory')
@@ -163,6 +166,56 @@ function Write-Shortcut([string]$Path,[string]$Target,[string]$Arguments) {
     $saved = $shell.CreateShortcut($Path)
     if ($saved.TargetPath -ne $Target -or $saved.Arguments -ne $Arguments) { throw 'Shortcut mismatch' }
 }
+function Replace-RoviaShortcut([string]$Source, [string]$Destination) {
+    $backup = $Source + '.bak'
+    [IO.File]::Replace($Source, $Destination, $backup)
+    [IO.File]::Delete($backup)
+}
+function Set-ManagementShortcut([string]$Path) {
+    $argsOpen = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "{0}\Start-RoviaPrimary.ps1" -Action Open' -f $root
+    if (Test-Path -LiteralPath $Path) {
+        $current = $shell.CreateShortcut($Path)
+        if ($current.TargetPath -ne $ps -or $current.Arguments -notin @($argsOpen, ($oldArgs + 'Open'))) {
+            throw 'Unrelated shortcut at management path'
+        }
+    }
+    # Create a fresh shell link. Preserve the previous file until Windows can read the new one.
+    $tmp = Join-Path (Split-Path -Parent $Path) ('Rovia-' + [Guid]::NewGuid().ToString('N') + '.lnk')
+    try {
+        $link = $shell.CreateShortcut($tmp)
+        $link.TargetPath = $ps
+        $link.Arguments = $argsOpen
+        $link.WorkingDirectory = $root
+        $link.IconLocation = "$app\Rovia.Desktop.exe,0"
+        $link.WindowStyle = 1
+        $link.Description = 'Manage Rovia connections with Windows administrator approval'
+        $link.Save()
+        # MS-SHLLINK ShellLinkHeader.LinkFlags: RunAsUser (0x2000).
+        # The shell prompts before starting the protected Open action, with no intermediate launcher.
+        $bytes = [IO.File]::ReadAllBytes($tmp)
+        if ($bytes.Length -lt 76 -or [BitConverter]::ToString($bytes,0,20) -ne
+            '4C-00-00-00-01-14-02-00-00-00-00-00-C0-00-00-00-00-00-00-46') { throw 'Invalid link header' }
+        $bytes[0x15] = $bytes[0x15] -bor 0x20
+        [IO.File]::WriteAllBytes($tmp, $bytes)
+        $saved = $shell.CreateShortcut($tmp)
+        if ($saved.TargetPath -ne $ps -or $saved.Arguments -cne $argsOpen -or $saved.WorkingDirectory -ne $root -or
+            !([IO.File]::ReadAllBytes($tmp)[0x15] -band 0x20)) { throw 'Invalid management shortcut' }
+        if ([IO.File]::Exists($Path)) { Replace-RoviaShortcut $tmp $Path }
+        else { [IO.File]::Move($tmp, $Path) }
+    } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
+}
+if ($RepairManagement) {
+    foreach ($part in $app,"$app\Rovia.Desktop.exe","$app\scripts","$app\scripts\Start-RoviaPrimary.ps1",
+            "$app\scripts\RoviaSignIn.ps1","$root\sign-in.enabled") { Confirm-Location $part }
+    if ([IO.File]::ReadAllText("$root\sign-in.enabled") -ne '15.3.1' -or
+        (Get-FileHash "$app\scripts\Start-RoviaPrimary.ps1").Hash -ne (Get-FileHash "$root\Start-RoviaPrimary.ps1").Hash) {
+        throw 'Missing or mismatched managed installation'
+    }
+    Set-ManagementShortcut $manage
+    Set-ManagementShortcut (Join-Path $desk ('Rovia ' + [char]0x7ba1 + [char]0x7406 + '.lnk'))
+    'Management shortcuts ready.'
+    exit 0
+}
 Confirm-Shortcut $login 'Login'
 Confirm-Shortcut $open 'Open'
 if (Test-Path -LiteralPath $rollback) { Confirm-Shortcut $rollback 'Rollback' }
@@ -183,7 +236,7 @@ try {
 $installer.WaitForExit()
 if ($installer.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$root\sign-in.enabled")) { throw 'Installation incomplete' }
 . "$app\scripts\RoviaSignIn.ps1"
-Write-Shortcut $manage $ps ($oldArgs + 'Open')
+Set-ManagementShortcut $manage
 if (!(Test-Path -LiteralPath $rollback)) { Write-Shortcut $rollback $ps ($oldArgs + 'Rollback') }
 Write-Shortcut $open "$app\Rovia.Desktop.exe" ''
 Write-Shortcut $login $ps (Get-RoviaTrayArguments $app)
