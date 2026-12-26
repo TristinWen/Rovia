@@ -6,6 +6,15 @@ namespace Rovia.Config.Tests;
 
 public sealed class V2RayNRuleTests
 {
+    [Fact]
+    public void PreservesGeositeCategoryExclusionAndRejectsPathSegments()
+    {
+        var profile = RuleProfiles.Parse("""[{"domain":["geosite:category-ai-!cn"],"outboundTag":"proxy"}]""");
+        Assert.Equal("geosite:category-ai-!cn", Assert.Single(profile.Rules[0].RuleSets));
+        Assert.Throws<ArgumentException>(() =>
+            RuleProfiles.Parse("""[{"domain":["geosite:../test-!cn"],"outboundTag":"proxy"}]"""));
+    }
+
     private const string Rows = """
         [{"remarks":"UDP","port":"443","network":"udp","outboundTag":"block","enabled":true},
          {"Domain":["geosite:google","full:example.org","domain:example.com","keyword:test","regexp:^a{1,2}"],"OutboundTag":"proxy"},

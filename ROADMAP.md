@@ -280,3 +280,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3 · Keep the configured loopback port available to applications that pin their proxy. Request TUN activation once and acquire the system proxy lease only after egress verification.
 - R15.3 · Use the same listener setting for both backends and offline diagnostics. Cover occupied and released ports and validate combined host ownership.
 - R15.3 · Check the listener and accepted socket ownership before each HTTPS sample. Record gaps and resource use across logins without retaining connection details.
+- R15.3 · Preserve the literal category suffix in imported v2rayN rule profiles. Retain the source allowlist and reject path components.

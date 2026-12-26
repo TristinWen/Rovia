@@ -33,6 +33,8 @@ public static class RulePolicy
             if (value.StartsWith("geoip:") || value.StartsWith("geosite:"))
             {
                 string key = value.Split(':', 2)[1];
+                // Some geosite categories end with a literal exclusion suffix, e.g. category-ai-!cn.
+                if (value.StartsWith("geosite:") && key.EndsWith("-!cn", StringComparison.Ordinal)) key = key[..^4];
                 if (key.Length > 0 && key.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) continue;
             }
             else if (Path.IsPathFullyQualified(value) && !value.StartsWith(@"\\") &&
