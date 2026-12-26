@@ -4,6 +4,9 @@ using System.Net.Sockets;
 using Rovia.Platform.Windows.Security;
 using Rovia.Runtime.Tasks;
 
+if (args is ["canary", .. var request])
+    return await LoopbackCanary.RunAsync(request);
+
 if (args is ["hold-detached"])
 {
     await Task.Delay(TimeSpan.FromSeconds(8));
