@@ -404,6 +404,53 @@ public sealed class WindowTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task RestoredManagementWindowDisconnectsOnlyItsOwnHostWhenClicked()
+    {
+        var store = new RuntimeStateStore(Path.Combine(_directory.FullName, "runtime-state.json"));
+        RuntimeState state = new()
+        {
+            IsRunning = true, ProcessId = Environment.ProcessId, StartedAt = DateTimeOffset.UtcNow,
+            TrafficMode = "tun-proxy", LocalEndpoint = "socks5://127.0.0.1:10808/", NodeId = "fixture"
+        };
+        store.Write(state);
+        int requests = 0;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        RuntimeControlServer server = new(_pipe, () => state, () =>
+        {
+            Interlocked.Increment(ref requests);
+            store.Write(state with { IsRunning = false, LastMessage = "Disconnected cleanly." });
+        }, liveLogProvider: _ => []);
+        Task serve = server.RunAsync(stop.Token);
+        var window = new MainWindow(_directory.FullName, _pipe,
+            connect: (_, _, _, _, _) => throw new InvalidOperationException("Unexpected connection"));
+        try
+        {
+            window.Show();
+            await WaitAsync(() => window.PowerText.Text == Labels.Disconnect);
+            window.TrayToggle.IsChecked = true;
+            window.WindowState = WindowState.Minimized;
+            await WaitAsync(() => !window.IsVisible);
+            window.RestoreWindow();
+            window.RestoreWindow();
+            await WaitAsync(() => window.IsVisible && window.WindowState != WindowState.Minimized);
+            Assert.Equal(Labels.Disconnect, window.PowerText.Text);
+            Assert.True(window.PowerButton.IsEnabled);
+            Assert.Equal(0, Volatile.Read(ref requests));
+
+            window.PowerButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(() => window.StatusText.Text == Labels.Offline);
+            Assert.Equal(1, Volatile.Read(ref requests));
+            Assert.False(store.Read()!.IsRunning);
+        }
+        finally
+        {
+            window.Close();
+            stop.Cancel();
+            await serve;
+        }
+    }
+
     private static async Task WaitAsync(Func<bool> ready)
     {
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(6));

@@ -304,3 +304,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3.1 · Verify the scheduled task reused the active tunnel and repeated startup kept one tray and sampler. Record the installed Codex workflow and distinguish live checks from a cold Windows sign-in.
 - R15.3.1 · Use native Windows approval for the installed Open action and preserve startup and rollback shortcuts. Repair existing management links without restarting the tunnel and reject unrelated targets.
 - R15.3.1 · Use the existing admin window activation event before asking Windows to start a new instance. Keep the desktop helper unprivileged and report launch failures without changing the proxy.
+- R15.3.1 · Minimize and restore the management window twice against an isolated control pipe. Verify activation leaves the host connected and one button click requests a single disconnect.
