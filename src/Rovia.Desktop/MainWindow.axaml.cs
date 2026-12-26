@@ -345,6 +345,10 @@ public partial class MainWindow : Window
 
     private void AddEvent(string level, string message, DateTime? time = null)
     {
+        // Hosts started before the desktop upgrade can still send colored lines.
+        if (message.AsSpan().IndexOfAny('\x1b', '\x9b') >= 0)
+            (level, message) = Rovia.Backends.BackendLogLevel.Normalize(level, message);
+        if (string.IsNullOrWhiteSpace(message)) return;
         string tag = level.ToUpperInvariant();
         string color = tag switch { "ERROR" => "#FFAC97", "WARN" or "WARNING" => "#FFCD77", _ => "#68D3F5" };
         _events.Add(new((time ?? DateTime.Now).ToString("HH:mm:ss"), tag, message, color));

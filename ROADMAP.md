@@ -307,3 +307,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3.1 · Minimize and restore the management window twice against an isolated control pipe. Verify activation leaves the host connected and one button click requests a single disconnect.
 - R15.3.1 · Distinguish the read-only tray from the management window and document shortcut repair. Describe the live restore check and the isolated disconnect test without claiming a production outage.
 - R15.3.1 · Normalize colored core messages before storing errors and publishing live logs. Keep connection identifiers and diagnostic text intact when detecting error severity.
+- R15.3.1 · Normalize terminal codes from older hosts when displaying desktop entries. Skip empty formatting lines and preserve plain application messages.
