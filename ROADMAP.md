@@ -286,3 +286,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3 · Opt in to adopting a matching numeric loopback endpoint after transport verification. Preserve the original behavior for other ports, PAC settings and regular sessions.
 - R15.3 · Try the selected healthy node first and retain the order of remaining candidates. Leave automatic verification and fallback in place when the preferred node is absent or offline.
 - R15.3 · Wait for v2rayN to release its verified listener and test Rovia before enabling login startup. Keep UAC consent for TUN and restore the original client on a failed handoff.
+- R15.3 · Ship combined listener mode with stable startup and tray attachment. Keep desktop and command line product versions aligned.
