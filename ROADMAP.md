@@ -276,3 +276,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.2 · Use a responding verification target for later heartbeats on the same primary. Keep endpoint selection local to the session and cover a provider-specific outage.
 - R15.2 · Document fast and low-traffic launch commands and the additional HTTPS checks. Distinguish route promotion from application recovery and describe when connections close.
 - R15.2 · Identify fast failover builds as version 15.2.0 across the desktop and CLI. Update the portable archive and integrity check examples without replacing R15.1.
+- R15.2 · Compare route cutover, fresh HTTPS and verified Codex responses on the same workload. Document the packet loss boundary, short interruption checks and limits of automatic recovery.

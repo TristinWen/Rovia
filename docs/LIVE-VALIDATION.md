@@ -1,5 +1,7 @@
 # Windows field validation
 
+See [R15.2 standby recovery results](FAILOVER-R15.2.md) for the real Codex workflow with isolated primary packet loss.
+
 See [R15.1 stability results](STABILITY-R15.1.md) for the 30-minute Windows run, paired route memory trials, isolated outage tests and their limits.
 
 ## R15 Windows x64 validation
