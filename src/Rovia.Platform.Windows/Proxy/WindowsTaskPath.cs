@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -24,32 +23,65 @@ public static class WindowsTaskPath
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern bool Process32NextW(SafeFileHandle snapshot, [In, Out] byte[] entry);
 
+    // Use query-only handles. Process.WorkingSet64 can cause a system-wide process query per PID.
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern SafeProcessHandle OpenProcess(uint rights, bool inherit, int id);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern bool GetProcessTimes(SafeProcessHandle handle, out long created, out long exited,
+        out long kernel, out long user);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern uint WaitForSingleObject(SafeProcessHandle handle, uint milliseconds);
+
+    /// <summary>PROCESS_MEMORY_COUNTERS uses pointer-width sizes on both supported Windows architectures.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryCounters
+    {
+        public uint Size, PageFaults;
+        public nuint PeakWorkingSet, WorkingSet, PeakPaged, Paged, PeakNonPaged, NonPaged, PageFile, PeakPageFile;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern bool K32GetProcessMemoryInfo(SafeProcessHandle handle, out MemoryCounters counters, int size);
+
+    private static long StartTime(int id, out long cpu, out long bytes, bool measure = false)
+    {
+        const uint queryLimitedInformation = 0x1000, synchronize = 0x100000, waitTimeout = 258;
+        cpu = bytes = 0;
+        using var handle = OpenProcess(queryLimitedInformation | synchronize, false, id);
+        if (handle.IsInvalid || !GetProcessTimes(handle, out long created, out _, out long kernel, out long user) ||
+            WaitForSingleObject(handle, 0) != waitTimeout) return 0;
+        if (measure)
+        {
+            cpu = (kernel + user) / TimeSpan.TicksPerMillisecond;
+            if (K32GetProcessMemoryInfo(handle, out var memory, Marshal.SizeOf<MemoryCounters>()))
+                bytes = (long)memory.WorkingSet;
+        }
+        return DateTime.FromFileTimeUtc(created).Ticks;
+    }
+
     public static TaskPathSample? Sample(TaskRoute route)
     {
         if (!OperatingSystem.IsWindows() || route.Child is null || route.Port is < 1 or > 65535) return null;
         try
         {
-            using Process? child = route.Child.Open();
-            if (child is null) return null;
+            if (route.Child.StartedUtcTicks <= 0 || StartTime(route.Child.Id, out _, out _) != route.Child.StartedUtcTicks) return null;
             var tree = ReadTree(route.Child);
             var ipv4 = WindowsLoopbackListener.ReadTable(AddressFamily.InterNetwork, ConnectionsByPid);
             var ipv6 = Socket.OSSupportsIPv6
                 ? WindowsLoopbackListener.ReadTable(AddressFamily.InterNetworkV6, ConnectionsByPid) : new byte[4];
-            if (ipv4 is null || ipv6 is null || child.HasExited) return null;
+            if (ipv4 is null || ipv6 is null) return null;
             long bytes = 0, cpu = 0;
             HashSet<int> live = [];
             foreach (var identity in tree)
             {
-                try
-                {
-                    // Reopen after reading both TCP tables to exclude recycled PIDs.
-                    using var process = identity.Open();
-                    if (process is null) continue;
-                    live.Add(identity.Id);
-                    bytes += process.WorkingSet64;
-                    cpu += (long)process.TotalProcessorTime.TotalMilliseconds;
-                }
-                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { }
+                // Reopen after reading both TCP tables to exclude recycled PIDs.
+                long ticks = StartTime(identity.Id, out long usedCpu, out long workingSet, measure: true);
+                if (ticks != identity.StartedUtcTicks) continue;
+                live.Add(identity.Id);
+                bytes += workingSet;
+                cpu += usedCpu;
             }
             if (!live.Contains(route.Child.Id)) return null;
             return Classify(route.Port, live, ipv4, ipv6) with { WorkingSetBytes = bytes, CpuMs = cpu };
@@ -90,12 +122,8 @@ public static class WindowsTaskPath
             {
                 if (tree.Count >= MaxProcesses) return tree;
                 if (!seen.Add(id)) continue;
-                try
-                {
-                    if (TaskProcess.Capture(id) is { } child && child.StartedUtcTicks >= parent.StartedUtcTicks)
-                        tree.Add(child);
-                }
-                catch (Win32Exception) { }
+                var started = StartTime(id, out _, out _);
+                if (started >= parent.StartedUtcTicks) tree.Add(new TaskProcess(id, started));
             }
         }
         return tree;

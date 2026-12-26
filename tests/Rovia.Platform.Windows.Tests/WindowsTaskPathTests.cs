@@ -50,6 +50,13 @@ public sealed class WindowsTaskPathTests
             Assert.True(sample.Expected);
             Assert.True(sample.Descendants >= 1);
             Assert.True(sample.WorkingSetBytes > 0);
+            // A repeated query must preserve identity and resource accounting while the socket stays open.
+            var next = WindowsTaskPath.Sample(route);
+            Assert.NotNull(next);
+            Assert.True(next.Expected);
+            Assert.True(next.WorkingSetBytes > 0);
+            Assert.True(next.CpuMs > 0);
+            Assert.Null(WindowsTaskPath.Sample(route with { Child = root with { StartedUtcTicks = 0 } }));
             Assert.Null(WindowsTaskPath.Sample(route with { Child = root with { StartedUtcTicks = 1 } }));
         }
         finally

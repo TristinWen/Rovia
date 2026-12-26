@@ -234,3 +234,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R6 · Prevent duplicate initialization and settings rewrites on tray restore.
 - R6 · Check native Windows notification registration, restore and cleanup in an isolated fixture.
 - R13 · Require distinct named routes and validate workload eligibility on both endpoints. Record promotion events and never replay a client or attribute mixed runs to one node.
+- R15 · Reduce Windows sampling overhead with verified per-process counter reads.
