@@ -53,6 +53,10 @@ public sealed class DrainingRelay : IAsyncDisposable
         }
     }
 
+    // Stop forwarding new clients when the original listener has disappeared. Already accepted
+    // streams retain their upstream. Resume only after the replacement has been verified.
+    internal void Pause() => Volatile.Write(ref _upstream, 0);
+
     private async Task AcceptAsync(CancellationToken token)
     {
         List<Task> active = [];
@@ -63,7 +67,7 @@ public sealed class DrainingRelay : IAsyncDisposable
                 var client = await _listener.AcceptTcpClientAsync(token).ConfigureAwait(false);
                 int port = Volatile.Read(ref _upstream);
                 active.RemoveAll(t => t.IsCompletedSuccessfully);
-                if (active.Count >= _limit || token.IsCancellationRequested)
+                if (port == 0 || active.Count >= _limit || token.IsCancellationRequested)
                 {
                     client.Dispose();
                     continue;

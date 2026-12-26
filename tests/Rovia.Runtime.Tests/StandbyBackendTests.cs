@@ -1,0 +1,182 @@
+using System.Net;
+using System.Net.Sockets;
+using Rovia.Core.Abstractions;
+using Rovia.Core.Models;
+using Rovia.Runtime.Tasks;
+
+namespace Rovia.Runtime.Tests;
+
+/// <summary>Verify both backend identities, recovery timing and fail-closed behavior without external nodes.</summary>
+public sealed class StandbyBackendTests
+{
+    private sealed class Fixture : IAsyncDisposable
+    {
+        private readonly List<Fake> _cores = [];
+        public readonly ProxyNode Primary = new() { Id = "one" };
+        public readonly ProxyNode Backup = new() { Id = "two" };
+        public Fake First => _cores[0];
+        public Fake Second => _cores[1];
+        public StandbyBackend Backend { get; }
+        public readonly List<string> Events = [];
+        public int Cleanups;
+        public int Verifications;
+        public bool PinError;
+        public Func<int, CancellationToken, Task<bool>> Check = (_, _) => Task.FromResult(true);
+
+        public Fixture()
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            Backend = new StandbyBackend(port, Create, Backup, (uri, token) =>
+            {
+                Assert.Equal("http", uri.Scheme);
+                Assert.Equal("127.0.0.1", uri.Host);
+                Verifications++;
+                return Check(uri.Port, token);
+            }, () => Cleanups++, Events.Add) { ProbeInterval = TimeSpan.Zero };
+        }
+
+        private IProxyBackend Create(int port)
+        {
+            Assert.Equal(_cores.Count, Cleanups);
+            var fake = new Fake(port, _cores.Count == 1 && PinError);
+            _cores.Add(fake);
+            return fake;
+        }
+
+        public async ValueTask DisposeAsync() => await Backend.DisposeAsync();
+    }
+
+    private sealed class Fake(int port, bool fail) : IProxyBackend
+    {
+        public int Port => port;
+        public bool Disposed;
+        public BackendStatus Status = new(false, null, null, null);
+        public BackendCapabilities Capabilities => new(false, false, false, false, new HashSet<ProxyProtocol>());
+
+        public Task StartAsync(ProxyNode node, CancellationToken cancellationToken = default)
+        {
+            if (fail) throw new InvalidOperationException("Unexpected certificate");
+            Status = new(true, port, node.Id, new Uri($"socks5://127.0.0.1:{port}"), BackendName: "fake")
+                { ProcessStartedUtcTicks = 1234 };
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken = default)
+        {
+            Status = Status with { IsRunning = false };
+            return Task.CompletedTask;
+        }
+
+        public Task SwitchNodeAsync(ProxyNode node, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<BackendStatus> GetStatusAsync(CancellationToken cancellationToken = default) => Task.FromResult(Status);
+        public async ValueTask DisposeAsync()
+        {
+            Assert.False(Disposed);
+            Disposed = true;
+            await StopAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BadPinOrFailedVerificationStopsBothCoresBeforeLaunch(bool pinError)
+    {
+        await using var f = new Fixture { PinError = pinError, Check = (_, _) => Task.FromResult(false) };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => f.Backend.StartAsync(f.Primary));
+        Assert.False((await f.Backend.GetStatusAsync()).IsRunning);
+        Assert.Equal(2, f.Cleanups);
+        Assert.True(f.First.Disposed && f.Second.Disposed);
+        Assert.Equal(new[] { "standby-unavailable" }, f.Events);
+    }
+
+    [Fact]
+    public async Task ChangedBackupIdentityAfterCheckRejectsStartup()
+    {
+        await using var f = new Fixture();
+        f.Check = (_, _) =>
+        {
+            f.Second.Status = f.Second.Status with { ProcessStartedUtcTicks = 4321 };
+            return Task.FromResult(true);
+        };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => f.Backend.StartAsync(f.Primary));
+        Assert.True(f.First.Disposed && f.Second.Disposed);
+    }
+
+    [Fact]
+    public async Task DeadPrimaryNeverPromotesBeforeLaunch()
+    {
+        await using var f = new Fixture();
+        await f.Backend.StartAsync(f.Primary);
+        await f.First.StopAsync();
+        Assert.False((await f.Backend.GetStatusAsync()).IsRunning);
+        Assert.DoesNotContain("standby-promoted", f.Events);
+    }
+
+    [Fact]
+    public async Task ArmedPromotionRechecksIdentityPreservesPortAndDoesNotCycle()
+    {
+        await using var f = new Fixture();
+        await f.Backend.StartAsync(f.Primary);
+        var before = await f.Backend.GetStatusAsync();
+        Assert.True(before.IsRunning);
+        Assert.NotEqual(f.First.Port, before.LocalEndpoint!.Port);
+        f.Backend.Arm();
+        await f.First.StopAsync();
+        var after = await f.Backend.GetStatusAsync();
+        Assert.True(after.IsRunning);
+        Assert.Equal(f.Backup.Id, after.NodeId);
+        Assert.Equal(before.LocalEndpoint, after.LocalEndpoint);
+        Assert.Equal(2, f.Verifications);
+        Assert.Equal(new[] { "standby-ready", "primary-unhealthy", "standby-promoted" }, f.Events);
+        await f.Second.StopAsync();
+        Assert.False((await f.Backend.GetStatusAsync()).IsRunning);
+        Assert.Equal("standby-lost", f.Events[^1]);
+        await f.Backend.StopAsync();
+        Assert.True(f.First.Disposed && f.Second.Disposed);
+    }
+
+    [Fact]
+    public async Task OnlyConsecutiveFailuresPromoteAndExistingCoreIsKeptForDrain()
+    {
+        await using var f = new Fixture();
+        await f.Backend.StartAsync(f.Primary);
+        f.Backend.Arm();
+        Queue<bool> results = new([false, true, false, false]);
+        f.Check = (port, _) => Task.FromResult(port == f.Second.Port || results.Dequeue());
+        for (int i = 0; i < 3; i++)
+            Assert.Equal(f.Primary.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        Assert.Equal(f.Backup.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        Assert.False(f.First.Disposed);
+        Assert.Equal(6, f.Verifications);
+    }
+
+    [Fact]
+    public async Task FailingReverificationCannotSwitch()
+    {
+        await using var f = new Fixture();
+        await f.Backend.StartAsync(f.Primary);
+        f.Backend.Arm();
+        await f.First.StopAsync();
+        f.Check = (_, _) => Task.FromResult(false);
+        Assert.False((await f.Backend.GetStatusAsync()).IsRunning);
+        Assert.DoesNotContain("standby-promoted", f.Events);
+        Assert.Contains("standby-unavailable", f.Events);
+    }
+
+    [Fact]
+    public async Task PendingPeriodicCheckCannotDelayStop()
+    {
+        await using var f = new Fixture();
+        await f.Backend.StartAsync(f.Primary);
+        f.Backend.Arm();
+        f.Check = async (_, token) => { await Task.Delay(Timeout.InfiniteTimeSpan, token); return false; };
+        Assert.True((await f.Backend.GetStatusAsync().WaitAsync(TimeSpan.FromSeconds(2))).IsRunning);
+        await f.Backend.StopAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(f.First.Disposed && f.Second.Disposed);
+    }
+}

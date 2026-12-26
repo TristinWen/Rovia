@@ -1,0 +1,253 @@
+using System.Net;
+using System.Net.Sockets;
+using Rovia.Core.Abstractions;
+using Rovia.Core.Models;
+
+namespace Rovia.Runtime.Tasks;
+
+/// <summary>
+/// A single-use foreground task backend. Health checks run only after Arm, when the child has started.
+/// The runner polls status, owns the startup budget and never replays an interrupted child.
+/// </summary>
+public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> create, ProxyNode backup,
+    Func<Uri, CancellationToken, Task<bool>> verify, Action clearConfigs, Action<string> report) : IProxyBackend
+{
+    private static readonly BackendStatus Stopped = new(false, null, null, null);
+    private readonly CancellationTokenSource _stop = new();
+    private readonly SemaphoreSlim _gate = new(1);
+    private IProxyBackend? _primary;
+    private IProxyBackend? _secondary;
+    private BackendStatus? _first;
+    private BackendStatus? _second;
+    private DrainingRelay? _relay;
+    private bool _armed, _promoted, _unavailable, _failed, _disposed;
+    private int _misses;
+    private long _next;
+    private Task<bool>? _health;
+    private CancellationTokenSource? _probe;
+    internal TimeSpan ProbeInterval { get; init; } = TimeSpan.FromSeconds(30);
+    public BackendCapabilities Capabilities => _primary?.Capabilities ?? new(false, false, false, false,
+        new HashSet<ProxyProtocol>(Enum.GetValues<ProxyProtocol>()));
+
+    public async Task StartAsync(ProxyNode node, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_disposed || _primary != null || _failed || node.Id == backup.Id || listenPort is < 1 or > 65535)
+                throw new InvalidOperationException("A standby task requires two distinct routes and one fresh listener.");
+            using var startup = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, cancellationToken);
+            int primaryPort = LocalPort(listenPort);
+            _primary = create(primaryPort);
+            _first = await StartOneAsync(_primary, node, primaryPort, startup.Token);
+            int backupPort = LocalPort(listenPort, primaryPort);
+            _secondary = create(backupPort);
+            _second = await StartOneAsync(_secondary, backup, backupPort, startup.Token);
+            if (!await VerifiedAsync(_secondary, _second, startup.Token) ||
+                !await CurrentAsync(_primary, _first, startup.Token))
+                throw new InvalidOperationException("Unable to verify both task backends.");
+            startup.Token.ThrowIfCancellationRequested();
+            _relay = new DrainingRelay(primaryPort, listenPort: listenPort);
+            report("standby-ready");
+        }
+        catch
+        {
+            _failed = true;
+            report("standby-unavailable");
+            await ShutdownAsync();
+            _disposed = true;
+            throw;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task<BackendStatus> StartOneAsync(IProxyBackend transport, ProxyNode node, int port, CancellationToken token)
+    {
+        // The two cores can share one private configuration directory only while starts remain serial.
+        try { await transport.StartAsync(node, token); }
+        finally { clearConfigs(); }
+        var status = await transport.GetStatusAsync(token);
+        if (!status.IsRunning || status.NodeId != node.Id || status.LocalEndpoint?.Host != "127.0.0.1" ||
+            status.LocalEndpoint.Port != port || status.ProcessId is not > 0 || status.ProcessStartedUtcTicks is not > 0 ||
+            string.IsNullOrWhiteSpace(status.BackendName))
+            throw new InvalidOperationException("Incomplete backend identity.");
+        return status with { Error = null };
+    }
+
+    private static int LocalPort(int reserved, int other = -1)
+    {
+        for (int attempt = 0; attempt < 16; attempt++)
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0) { ExclusiveAddressUse = true };
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            if (port != reserved && port != other) return port;
+        }
+        throw new IOException("No task port available.");
+    }
+
+    public void Arm()
+    {
+        if (_relay == null || _armed || _disposed || _failed)
+            throw new InvalidOperationException("Standby can only be armed once, after startup.");
+        _next = Environment.TickCount64 + (long)ProbeInterval.TotalMilliseconds;
+        _armed = true;
+    }
+
+    private static async Task<bool> CurrentAsync(IProxyBackend backend, BackendStatus expected, CancellationToken token)
+    {
+        try
+        {
+            var status = await backend.GetStatusAsync(token);
+            token.ThrowIfCancellationRequested();
+            return status.IsRunning && status.ProcessId == expected.ProcessId &&
+                status.ProcessStartedUtcTicks == expected.ProcessStartedUtcTicks && status.NodeId == expected.NodeId &&
+                status.LocalEndpoint == expected.LocalEndpoint && status.BackendName == expected.BackendName;
+        }
+        catch (Exception) when (!token.IsCancellationRequested) { return false; }
+    }
+
+    private async Task<bool> VerifiedAsync(IProxyBackend backend, BackendStatus expected, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        try
+        {
+            var endpoint = Endpoint(expected.LocalEndpoint!.Port);
+            if (!await CurrentAsync(backend, expected, timeout.Token) ||
+                !await verify(endpoint, timeout.Token).WaitAsync(timeout.Token)) return false;
+            return await CurrentAsync(backend, expected, timeout.Token);
+        }
+        catch (Exception) when (!token.IsCancellationRequested) { return false; }
+    }
+
+    private static Uri Endpoint(int port) => new($"http://127.0.0.1:{port}");
+
+    public async Task<BackendStatus> GetStatusAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_failed || _disposed || _relay is null || _relay.Completion.IsCompleted) return Stopped;
+            using var poll = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
+            var token = poll.Token;
+            var active = _promoted ? _secondary! : _primary!;
+            var identity = _promoted ? _second! : _first!;
+            bool alive = await CurrentAsync(active, identity, token);
+            if (!alive) _relay.Pause();
+            if (!_promoted && !_unavailable && !await CurrentAsync(_secondary!, _second!, token))
+            {
+                _unavailable = true;
+                report("standby-unavailable");
+            }
+
+            // During the initial launch, changing the measured route invalidates the preflight.
+            if (!_armed)
+                return alive && !_unavailable ? Visible(identity) : Fail();
+
+            if (alive && !await UnhealthyAsync(active, identity, token)) return Visible(identity);
+            if (_promoted)
+            {
+                report("standby-lost");
+                return Fail();
+            }
+
+            await StopProbeAsync();
+            report("primary-unhealthy");
+            if (_unavailable || !await VerifiedAsync(_secondary!, _second!, token))
+            {
+                if (!_unavailable) report("standby-unavailable");
+                return Fail();
+            }
+            token.ThrowIfCancellationRequested();
+            _relay.SwitchTo(_second!.LocalEndpoint!.Port);
+            _promoted = true;
+            _misses = 0;
+            _next = Environment.TickCount64 + (long)ProbeInterval.TotalMilliseconds;
+            report("standby-promoted");
+            return Visible(_second);
+        }
+        finally { _gate.Release(); }
+    }
+
+    private BackendStatus Visible(BackendStatus identity) => identity with { LocalEndpoint = Endpoint(listenPort) };
+
+    private BackendStatus Fail()
+    {
+        _failed = true;
+        _relay?.Pause();
+        return Stopped;
+    }
+
+    private async Task<bool> UnhealthyAsync(IProxyBackend active, BackendStatus identity, CancellationToken token)
+    {
+        // Poll the completed result rather than blocking status and cancellation for a full request timeout.
+        if (_health == null && Environment.TickCount64 >= _next)
+        {
+            _probe = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            _health = VerifiedAsync(active, identity, _probe.Token);
+        }
+        if (_health is not { IsCompleted: true }) return false;
+        bool healthy = await _health;
+        token.ThrowIfCancellationRequested();
+        _health = null;
+        _probe!.Dispose();
+        _probe = null;
+        _next = Environment.TickCount64 + (long)ProbeInterval.TotalMilliseconds;
+        _misses = healthy ? 0 : _misses + 1;
+        return _misses >= 2;
+    }
+
+    public Task SwitchNodeAsync(ProxyNode node, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Only the preselected standby can take over this session.");
+
+    private async Task StopProbeAsync()
+    {
+        if (_probe == null || _health == null) return;
+        _probe.Cancel();
+        try { await _health; }
+        catch (OperationCanceledException) when (_probe.IsCancellationRequested) { }
+        finally
+        {
+            _probe.Dispose();
+            _probe = null;
+            _health = null;
+        }
+    }
+
+    private async Task ShutdownAsync()
+    {
+        _stop.Cancel();
+        try
+        {
+            await StopProbeAsync();
+        }
+        finally
+        {
+            try { if (_relay != null) await _relay.DisposeAsync(); }
+            finally
+            {
+                try { if (_secondary != null) await _secondary.DisposeAsync(); }
+                finally
+                {
+                    if (_primary != null) await _primary.DisposeAsync();
+                }
+            }
+        }
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        await _stop.CancelAsync();
+        await _gate.WaitAsync();
+        try
+        {
+            if (_disposed) return;
+            _disposed = true;
+            await ShutdownAsync();
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync();
+}
