@@ -96,6 +96,43 @@ public sealed class TaskIncidentHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task LongToolRunsRetainStandbyMilestonesAndLatestFailures()
+    {
+        var store = new TaskSessionStore(_root.FullName);
+        var id = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(store.SessionDirectory(id));
+        using var lifetime = new CancellationTokenSource();
+        await using (var host = new TaskSessionHost(store, id, false, lifetime, recordHistory: true))
+        {
+            host.StandbyEvent("standby-ready");
+            host.Ready(new(Secret, 45152, DateTimeOffset.UtcNow, 1));
+            host.AgentEvent("turn-started");
+            host.AgentEvent("client-error");
+            host.AgentEvent("tool-failed");
+            host.StandbyEvent("primary-unhealthy");
+            host.StandbyEvent("standby-promoted");
+            host.AgentEvent("client-error");
+            host.AgentEvent(Secret);
+            host.StandbyEvent(Secret);
+            for (int i = 0; i < 500; i++)
+            {
+                host.AgentEvent("tool-started");
+                host.AgentEvent("tool-completed");
+            }
+            host.AgentEvent("turn-completed");
+            host.Finish(0);
+        }
+        var row = Assert.Single(new TaskIncidentHistory(_root.FullName).Read());
+        Assert.Equal(48, row.Events.Length);
+        var milestones = row.Events.Select(e => e.Code)
+            .Where(code => code is not ("tool-started" or "tool-completed" or "network-changed"));
+        Assert.Equal(new[] { "route-ready", "standby-ready", "child-started", "turn-started", "tool-failed",
+            "primary-unhealthy", "standby-promoted", "client-error", "turn-completed", "exit-zero" }, milestones);
+        Assert.Contains(row.Events, e => e.Code == "tool-completed");
+        Assert.DoesNotContain(Secret, File.ReadAllText(Path.Combine(_root.FullName, "task-incidents.json")));
+    }
+
+    [Fact]
     public async Task MissingSamplesRecordOneGapAndRecoverWithoutInventingPeers()
     {
         var store = new TaskSessionStore(_root.FullName);

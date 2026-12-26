@@ -15,6 +15,7 @@ public sealed class TaskSessionHost : IAsyncDisposable
     private readonly Func<TaskRoute, TaskPathSample?>? _samplePath;
     private Task _collector = Task.CompletedTask;
     private readonly List<TaskEvent> _events = [];
+    private HashSet<string>? _seenCodes;
     private readonly bool _recordHistory;
     private readonly CancellationToken _lifetime;
     private bool _watchNetwork;
@@ -134,10 +135,25 @@ public sealed class TaskSessionHost : IAsyncDisposable
             var now = DateTimeOffset.UtcNow;
             if (_events.LastOrDefault() is { } prior && prior.Code == code && now - prior.At < TimeSpan.FromSeconds(2))
                 return;
-            // Retain launch evidence, the newest transitions and a slot for the terminal outcome.
-            if (_events.Count >= 47) _events.RemoveAt(2);
+            // Reserve the 48th slot for the terminal outcome.
+            if (_events.Count >= 47) _events.RemoveAt(OldestRepeat(code));
             _events.Add(new(now, code));
         }
+    }
+
+    // Called under _gate. Retain the latest occurrence of every code, including
+    // one-off standby transitions that a long sequence of tool calls could evict.
+    private int OldestRepeat(string incoming)
+    {
+        _seenCodes ??= new(StringComparer.Ordinal);
+        _seenCodes.Clear();
+        _seenCodes.Add(incoming);
+        // The closed vocabulary is smaller than the limit. Still bound the list
+        // and keep route-ready first if future codes ever exhaust every slot.
+        int remove = 1;
+        for (int i = _events.Count - 1; i > 0; i--)
+            if (!_seenCodes.Add(_events[i].Code)) remove = i;
+        return remove;
     }
 
     private void Archive()
