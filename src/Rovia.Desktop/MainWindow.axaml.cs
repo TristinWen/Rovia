@@ -85,13 +85,14 @@ public partial class MainWindow : Window
         long generation = _generation;
         try
         {
-            if (!_editing && (reload || NodeTimestamp() != _nodesUpdated))
+            if (IsVisible && !_editing && (reload || NodeTimestamp() != _nodesUpdated))
                 await ReloadAsync();
             RuntimeState? state = await _runtime.StatusAsync(_closed.Token);
             if (generation != _generation)
                 return;
             ApplyState(state);
-            if (!Running)
+            // A hidden tray window needs status, not a second IPC call and virtualized log updates.
+            if (!Running || !IsVisible)
                 return;
             try
             {

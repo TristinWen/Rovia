@@ -55,6 +55,7 @@ public partial class MainWindow
                     UpdateTray();
                     tray.IsVisible = true;
                     Hide();
+                    _timer.Interval = TimeSpan.FromSeconds(3);
                 }
                 catch (Exception ex) { RestoreWindow(); Notify(Explain(ex), true); }
             });
@@ -64,6 +65,7 @@ public partial class MainWindow
 
     private void RestoreWindow()
     {
+        _timer.Interval = TimeSpan.FromSeconds(1);
         if (!IsVisible) Show();
         WindowState = restoreState;
         Activate();
