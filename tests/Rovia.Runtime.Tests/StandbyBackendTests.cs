@@ -223,6 +223,35 @@ public sealed class StandbyBackendTests
     }
 
     [Fact]
+    public async Task StallInsideConfirmationDropsBothMissesAndRechecksImmediately()
+    {
+        await using var f = new Fixture(2_000);
+        await f.Backend.StartAsync(f.Primary);
+        f.Backend.Arm();
+        f.Check = (_, _) => Task.FromResult(false);
+        f.Ticks += 2_000;
+        Assert.Equal(f.Primary.Id, (await f.Backend.GetStatusAsync()).NodeId);
+
+        // The process stalls after entering the poll but before the check returns.
+        f.Check = (port, _) =>
+        {
+            if (port == f.First.Port) f.Ticks += 15_000;
+            return Task.FromResult(true);
+        };
+        f.Ticks += 2_000;
+        Assert.Equal(f.Primary.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        Assert.Equal(3, f.Verifications);
+
+        // Only two fresh failures can promote. The next poll must not wait for a probe interval.
+        f.Check = (port, _) => Task.FromResult(port == f.Second.Port);
+        Assert.Equal(f.Primary.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        Assert.Equal(4, f.Verifications);
+        f.Ticks += 2_000;
+        Assert.Equal(f.Backup.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        Assert.Equal(6, f.Verifications);
+    }
+
+    [Fact]
     public async Task LongPollingGapCancelsPendingHealthProbeAndStartsFreshCheck()
     {
         await using var f = new Fixture();

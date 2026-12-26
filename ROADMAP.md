@@ -262,3 +262,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.1 · Hand the verified public key to the exact node once within eight seconds of ranking. Keep sing-box pin enforcement and test a closed QUIC listener, changed profiles and repeat launches.
 - R15.1 · Distinguish local output and cleanup errors from an interrupted transport. Retain unavailable receipts for inspection without awarding or penalizing the route.
 - R15.1 · Respect cancellation when the child exits in the same poll without masking route or cleanup errors.
+- R15.1 · Ignore stale results when a long pause occurs inside a standby probe and recheck immediately.

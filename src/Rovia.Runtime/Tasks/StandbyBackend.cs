@@ -221,8 +221,17 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
         _health = null;
         _probe!.Dispose();
         _probe = null;
+        long completed = TickCount();
+        if (completed - now >= PollGapMs)
+        {
+            // A stall inside this poll can turn a queued response into a timeout.
+            // Discard both sides of the gap and recheck on the next poll.
+            _misses = 0;
+            _lastPoll = _next = completed;
+            return false;
+        }
         long interval = (long)ProbeInterval.TotalMilliseconds;
-        _next = TickCount() + (healthy ? interval : Math.Min(ConfirmMissMs, interval));
+        _next = completed + (healthy ? interval : Math.Min(ConfirmMissMs, interval));
         _misses = healthy ? 0 : _misses + 1;
         return _misses >= 2;
     }
