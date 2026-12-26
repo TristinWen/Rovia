@@ -1,0 +1,62 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Rovia.Desktop.DoctorWindow" Width="828" Height="750" MinWidth="670" MinHeight="510"
+        Icon="avares://Rovia.Desktop/Assets/rovia.ico" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+  <Window.Resources>
+    <DataTemplate x:Key="Finding">
+      <Grid ColumnDefinitions="136,103,*" Margin="0,7" ColumnSpacing="12">
+        <TextBlock Text="{Binding Source}" FontWeight="Medium" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+          <Ellipse Width="7" Height="7" Fill="{Binding Accent}"/>
+          <TextBlock Text="{Binding Level}" Foreground="{Binding Accent}" FontSize="13"/>
+        </StackPanel>
+        <TextBlock Grid.Column="2" Text="{Binding Detail}" Foreground="#B2C7DF" FontSize="13" TextWrapping="Wrap"
+                   VerticalAlignment="Center"/>
+      </Grid>
+    </DataTemplate>
+  </Window.Resources>
+  <Grid RowDefinitions="Auto,*,Auto" Margin="24,20">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12" Margin="0,0,0,16">
+      <StackPanel Spacing="5" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="14">
+          <TextBlock x:Name="Heading" FontWeight="SemiBold" FontSize="23"/>
+          <Border Background="#17283D" CornerRadius="14" Padding="12,4" VerticalAlignment="Center">
+            <TextBlock x:Name="Summary" Foreground="#A4CCEF" FontSize="13"/>
+          </Border>
+        </StackPanel>
+        <TextBlock x:Name="Disclosure" TextWrapping="Wrap" Classes="subtle"/>
+      </StackPanel>
+      <Button x:Name="CopyButton" Grid.Column="1" VerticalAlignment="Center" Click="CopyClicked"/>
+      <Button x:Name="RefreshButton" Grid.Column="2" VerticalAlignment="Center" Classes="primary" Click="RefreshClicked"/>
+    </Grid>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="12">
+        <Border Classes="panel" Padding="19,14,19,10">
+          <StackPanel Spacing="7">
+            <TextBlock x:Name="NetworkTitle" Classes="title"/>
+            <ItemsControl x:Name="NetworkRows" ItemTemplate="{StaticResource Finding}"/>
+          </StackPanel>
+        </Border>
+        <Border Classes="panel" Padding="19,14,19,10">
+          <StackPanel Spacing="7">
+            <TextBlock x:Name="AppsTitle" Classes="title"/>
+            <ItemsControl x:Name="AppRows" ItemTemplate="{StaticResource Finding}"/>
+          </StackPanel>
+        </Border>
+        <Border Classes="panel" Padding="19,14" Background="#101E30">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <StackPanel Spacing="5">
+              <TextBlock x:Name="RepairTitle" FontWeight="SemiBold" Foreground="#92DCFF"/>
+              <TextBlock x:Name="Scope" Classes="subtle" TextWrapping="Wrap"/>
+            </StackPanel>
+            <Button x:Name="FixButton" Grid.Column="1" VerticalAlignment="Center" Click="FixClicked"/>
+            <Button x:Name="RestoreButton" Grid.Column="2" VerticalAlignment="Center" Click="RestoreClicked"/>
+          </Grid>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="15" Margin="0,13,0,0">
+      <TextBlock x:Name="Note" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#ADC5DE" FontSize="13"/>
+      <Button x:Name="CloseButton" Grid.Column="1" Click="CloseClicked" Padding="20,9"/>
+    </Grid>
+  </Grid>
+</Window>

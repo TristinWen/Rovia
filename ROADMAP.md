@@ -221,3 +221,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R14 · Restrict .rovia.yaml to local service aliases and timing limits. Add offline check and explicit workspace selection for preflight and run.
 - R8 · Tolerate Windows marker contention during concurrent session inspection.
 - R9 · Explain, compare and test routing policies offline with explicit indeterminate results.
+- R7 · Review network diagnostics and encrypted repair previews in Desktop.
