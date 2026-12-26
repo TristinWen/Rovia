@@ -2,13 +2,14 @@
         x:Class="Rovia.Desktop.ActivityWindow" Width="884" Height="640" MinWidth="760" MinHeight="510"
         WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
   <Grid Margin="24,22" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
-    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
       <StackPanel Spacing="4">
         <TextBlock Text="ROVIA   /   ACTIVITY" FontSize="11" LetterSpacing="2" Foreground="#70DDEC"/>
         <TextBlock Classes="title" FontSize="24" x:Name="Heading"/>
       </StackPanel>
       <Button Grid.Column="1" x:Name="PlanTask" Classes="primary" VerticalAlignment="Center"/>
-      <Button Grid.Column="2" x:Name="Reload" VerticalAlignment="Center"/>
+      <Button Grid.Column="2" x:Name="Memory" VerticalAlignment="Center"/>
+      <Button Grid.Column="3" x:Name="Reload" VerticalAlignment="Center"/>
     </Grid>
     <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="10">
       <Border Classes="panel" Padding="16,12">

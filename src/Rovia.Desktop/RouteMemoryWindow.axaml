@@ -1,0 +1,58 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Rovia.Desktop.RouteMemoryWindow"
+        Width="882" Height="628" MinWidth="804" MinHeight="570"
+        WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
+  <Grid x:Name="Panel" RowDefinitions="Auto,Auto,*,Auto" Margin="24,20" RowSpacing="14">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="Heading" Classes="title" FontSize="23"/>
+      <ComboBox x:Name="Mode" Grid.Column="1" Width="190"/>
+      <Button x:Name="SaveMode" Grid.Column="2" Click="SaveClicked" Classes="primary" IsEnabled="False"/>
+    </Grid>
+    <Border Grid.Row="1" Classes="panel" Padding="16,13">
+      <StackPanel Spacing="8">
+        <TextBlock x:Name="ModeHint" Foreground="#8CDEFF" TextWrapping="Wrap"/>
+        <TextBlock x:Name="Retention" Classes="subtle" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Border>
+    <Border Grid.Row="2" Classes="panel" Padding="16,14">
+      <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+          <TextBlock x:Name="Summary" VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <ComboBox x:Name="Plans" Grid.Column="1" Width="213"/>
+          <Button x:Name="Reload" Grid.Column="2" Click="ReloadClicked"/>
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="1.4*,1*,*,*,*,*,1.1*" Margin="6,0,18,0" ColumnSpacing="8">
+          <TextBlock x:Name="RouteLabel" Classes="subtle"/>
+          <TextBlock Grid.Column="1" x:Name="PassedLabel" Classes="subtle"/>
+          <TextBlock Grid.Column="2" x:Name="P95Label" Classes="subtle"/>
+          <TextBlock Grid.Column="3" x:Name="GapLabel" Classes="subtle"/>
+          <TextBlock Grid.Column="4" x:Name="StopsLabel" Classes="subtle"/>
+          <TextBlock Grid.Column="5" x:Name="ScoreLabel" Classes="subtle"/>
+          <TextBlock Grid.Column="6" x:Name="ConfidenceLabel" Classes="subtle"/>
+        </Grid>
+        <ListBox x:Name="Rows" Grid.Row="2">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="1.4*,1*,*,*,*,*,1.1*" ColumnSpacing="8" Margin="0,6,10,6">
+                <TextBlock Text="{Binding Id}" ToolTip.Tip="{Binding Route}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="1" Text="{Binding PassRatio}"/>
+                <TextBlock Grid.Column="2" Text="{Binding First}"/>
+                <TextBlock Grid.Column="3" Text="{Binding Gap}"/>
+                <TextBlock Grid.Column="4" Text="{Binding Stops}"/>
+                <TextBlock Grid.Column="5" Text="{Binding Score}"/>
+                <TextBlock Grid.Column="6" Text="{Binding Confidence}" Foreground="{Binding Accent}"/>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock x:Name="Empty" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center"
+                   MaxWidth="538" TextAlignment="Center" TextWrapping="Wrap" Classes="subtle"/>
+        <TextBlock x:Name="EvidenceHint" Grid.Row="3" Classes="subtle" TextWrapping="Wrap"/>
+      </Grid>
+    </Border>
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="Status" Foreground="#F7C184" TextWrapping="Wrap" VerticalAlignment="Center"/>
+      <Button Grid.Column="1" x:Name="ClearHistory" Classes="danger" Click="ClearClicked"/>
+    </Grid>
+  </Grid>
+</Window>

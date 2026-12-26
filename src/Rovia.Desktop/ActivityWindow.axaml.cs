@@ -22,6 +22,8 @@ public partial class ActivityWindow : Window
     public ActivityWindow() : this(DesktopRuntime.DataDirectory) { }
     internal ActivityWindow(string dir) : this(new DesktopRuntime(dir).RunAsync)
     {
+        Memory.Content = Pick("Route memory", "线路记忆");
+        Memory.Click += async (_, _) => await new RouteMemoryWindow(dir).ShowDialog(this);
         PlanTask.Click += async (_, _) => await new SessionPlannerWindow(dir).ShowDialog(this);
     }
     internal ActivityWindow(Func<CancellationToken, string[], Task<CommandResult>> run)
