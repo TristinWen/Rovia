@@ -18,9 +18,13 @@ public sealed class SystemProxyLease : IDisposable
         _snapshotPath = snapshotPath;
     }
 
-    public static SystemProxyLease Activate(ISystemProxySettings settings, string snapshotPath, string proxyServer)
+    public static SystemProxyLease Activate(ISystemProxySettings settings, string snapshotPath, string proxyServer, bool adoptListener = false)
     {
         SystemProxySnapshot previous = settings.Read();
+        // A retiring client can leave the same endpoint enabled until our verified listener
+        // takes over. Do not restore a dead port on shutdown. Never adopt PAC or another port.
+        if (adoptListener && previous.GetLoopbackPort().HasValue && previous.Server == proxyServer)
+            previous = previous with { Enabled = false };
         string fullPath              = Path.GetFullPath(snapshotPath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
         SystemProxySnapshot applied = new(true, proxyServer, "<local>", null);

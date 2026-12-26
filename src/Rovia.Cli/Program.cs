@@ -406,7 +406,8 @@ internal static partial class RoviaCli
                 await startup.RequestActivationAsync();
             startup.CheckDeadline();
             using IDisposable? proxyLease = OperatingSystem.IsWindows() && trafficMode != "tun"
-                ? SystemProxyLease.Activate(new WindowsSystemProxySettings(), snapshotPath, $"127.0.0.1:{requestedOptions.ListenPort}")
+                ? SystemProxyLease.Activate(new WindowsSystemProxySettings(), snapshotPath, $"127.0.0.1:{requestedOptions.ListenPort}",
+                    adoptListener: Environment.GetEnvironmentVariable("ROVIA_ADOPT_LISTENER") == "1")
                 : null;
             session.PublishRoute(node, status, connected);
             await startup.CommitAsync();
@@ -774,6 +775,8 @@ internal static partial class RoviaCli
           rovia export-diagnostics [output.zip]
 
         Environment:
+          ROVIA_MODE         system-proxy, tun or tun-proxy
+          ROVIA_ADOPT_LISTENER  Disable a retired identical loopback proxy on disconnect (1)
           ROVIA_DATA_DIR     Local state directory
           ROVIA_SING_BOX     sing-box executable path
           ROVIA_LISTEN_PORT  Local mixed proxy port (default: 2080)
