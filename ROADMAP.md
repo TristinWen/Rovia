@@ -226,3 +226,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R10 · Keep bounded, local task timelines with event codes and optional recording.
 - R10 · Track TCP observations and process outcomes for isolated and borrowed sessions. Honor history opt-outs without starting clients during previews.
 - R9 · Compare rule effects and review snapshots in the bilingual Route Lab.
+- R9 · Document route fixtures, isolated checks and snapshot scope.
