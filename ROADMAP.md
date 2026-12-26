@@ -237,3 +237,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15 · Reduce Windows sampling overhead with verified per-process counter reads.
 - R10 · Exercise CLI session filtering and incident data boundaries.
 - R13 · Verify Windows relay socket ownership before forwarding client bytes.
+- R10 · Document TCP evidence coverage and task event retention.
