@@ -16,7 +16,8 @@ internal static partial class RoviaCli
     });
 
     /// <summary>Only consume flags before the separator. Check-only mode never accepts a child.</summary>
-    private sealed record WorkloadRequest(TaskLaunch Launch, WorkloadPlan? Plan, WorkloadGate? Gate, bool SkipHistory = false, bool Active = false, bool SystemProxy = false, bool DenyDirect = false)
+    private sealed record WorkloadRequest(TaskLaunch Launch, WorkloadPlan? Plan, WorkloadGate? Gate, bool SkipHistory = false, bool Active = false, bool SystemProxy = false, bool DenyDirect = false,
+        string? Policy = null, int? DurationMs = null, bool AcceptSystemConflict = false)
     {
         public static WorkloadRequest Parse(string[] args, string directory, bool checkOnly)
         {
@@ -24,7 +25,9 @@ internal static partial class RoviaCli
             if (checkOnly && split >= 0) throw new TaskRouteException("invalid_arguments");
             if (split < 0) split = args.Length;
             string? name = null;
-            bool project = false;
+            bool project = false, acceptSystem = false;
+            string? policy = null;
+            int? duration = null;
             bool skip = false, active = false, system = false, denyDirect = false;
             List<string> flags = [args[0]];
             for (int i = 1; i < split; i++)
@@ -35,6 +38,20 @@ internal static partial class RoviaCli
                     system = args[i] == "--system";
                     flags.AddRange(["--profile", "auto"]); // TaskLaunch rejects duplicates and --profile conflicts.
                 }
+                else if (args[i] == "--policy" && policy == null && i + 1 < split)
+                {
+                    policy = args[++i];
+                    if (policy.StartsWith("--", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(policy))
+                        throw new TaskRouteException("invalid_arguments");
+                }
+                else if (args[i] == "--duration-ms" && !checkOnly && duration == null && i + 1 < split)
+                {
+                    if (!int.TryParse(args[++i], out var ms) || ms < 1000 || ms > 86_400_000)
+                        throw new TaskRouteException("invalid_arguments");
+                    duration = ms;
+                }
+                else if (args[i] == "--accept-system-conflict" && !acceptSystem && !checkOnly)
+                    acceptSystem = true;
                 else if (args[i] == "--deny-direct")
                 {
                     if (denyDirect) throw new TaskRouteException("invalid_arguments");
@@ -58,13 +75,15 @@ internal static partial class RoviaCli
                 throw new TaskRouteException("invalid_arguments");
             // The placeholder is never a command. TaskRouteRunner returns before creating a process.
             TaskLaunch launch = TaskLaunch.Parse(checkOnly ? [.. flags, "--", "<check-only>"] : [.. flags, .. args[split..]]);
-            if ((skip || denyDirect) && name is null || denyDirect && active) throw new TaskRouteException("invalid_arguments");
-            if (name is null) return new(launch, null, null, false, active, system);
+            if (denyDirect && name is null || active && (policy != null || denyDirect || acceptSystem) ||
+                acceptSystem && !TaskLaunch.IsCodex(launch.Executable)) throw new TaskRouteException("invalid_arguments");
+            skip |= Environment.GetEnvironmentVariable("ROVIA_NO_RECORD") == "1";
+            if (name is null) return new(launch, null, null, skip, active, system, false, policy, duration, acceptSystem);
             WorkloadPlan plan;
             try { plan = project ? ProjectNetwork.Read(name) : WorkloadPlan.Load(directory, name); }
             catch (Exception ex) when (IsDiagnosticConfigFailure(ex) || ex is InvalidDataException)
             { throw new TaskRouteException("invalid_workload"); }
-            return new(launch, plan, ResolveWorkload(directory, plan), skip, active, system, denyDirect);
+            return new(launch, plan, ResolveWorkload(directory, plan), skip, active, system, denyDirect, policy, duration, acceptSystem);
         }
     }
 

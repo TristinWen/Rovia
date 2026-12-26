@@ -222,3 +222,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R8 · Tolerate Windows marker contention during concurrent session inspection.
 - R9 · Explain, compare and test routing policies offline with explicit indeterminate results.
 - R7 · Review network diagnostics and encrypted repair previews in Desktop.
+- R12 · Preview per-session policies and limit child lifetime independently of startup. Require explicit acknowledgement of Windows proxy overlap and retain Codex override checks.

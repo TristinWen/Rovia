@@ -39,11 +39,25 @@ internal static partial class RoviaCli
             bool codex = !checkOnly && TaskLaunch.IsCodex(launch.Executable);
             bool systemConflict = codex && !request.Active && SystemProxyPresent();
             bool pinned = codex && CodexProxySettings.Conflicts(shared?.Endpoint.Port);
-            string? conflict = pinned ? "codex_proxy_mismatch" : systemConflict ? "system_proxy_mismatch" : null;
+            string? conflict = pinned ? "codex_proxy_mismatch" : systemConflict && !request.AcceptSystemConflict ? "system_proxy_mismatch" : null;
             if (conflict is not null && !launch.DryRun) throw new TaskRouteException(conflict);
             string path = Path.Combine(dataDirectory, "nodes.json");
             string routingPath = Path.Combine(dataDirectory, "routing.json");
             SingBoxOptions routing = request.SystemProxy ? new() : CreateOptions(dataDirectory);
+            if (request.Policy != null)
+            {
+                try
+                {
+                    var policy = new RuleProfiles(dataDirectory).Read(request.Policy);
+                    routing = routing with
+                    {
+                        HasRoutingFile = true, DomainStrategy = policy.DomainStrategy, DnsPolicy = policy.Dns,
+                        RoutingRules = new ApplicationRouteStore(dataDirectory).Merge(policy.Rules.Where(r => r.Enabled).ToArray())
+                    };
+                }
+                catch (Exception ex) when (IsDiagnosticConfigFailure(ex) || ex is InvalidDataException)
+                { throw new TaskRouteException("invalid_configuration"); }
+            }
             int directRulesBlocked = 0;
             if (request.DenyDirect)
             {
@@ -59,7 +73,7 @@ internal static partial class RoviaCli
             if (gate is not null && (shared?.Host is { WorkloadCompatible: not true } ||
                 routing.RoutingRules.Any(r => r.Action == RouteAction.Direct || r.ProcessNames.Count > 0)))
                 throw new TaskRouteException("unsupported_policy");
-            bool hasPolicy = File.Exists(routingPath) || routing.RoutingRules.Count != 0;
+            bool hasPolicy = request.Policy != null || File.Exists(routingPath) || routing.RoutingRules.Count != 0;
             ProxyNode[] Resolve(IReadOnlyList<ProxyNode> nodes) => launch.Resolve(nodes, hasPolicy, AgentNodeId);
             ProxyNode[] candidates = request.Active ? [] : launch.DryRun
                 ? Resolve(JsonNodeRepository.ReadRouteMetadata(path))
@@ -70,6 +84,10 @@ internal static partial class RoviaCli
                 var plan = new
                 {
                     mode = request.SystemProxy ? "system" : request.Active ? "shared" : checkOnly ? "preflight" : "task",
+                    taskPolicy = request.Policy != null,
+                    request.DurationMs,
+                    request.AcceptSystemConflict,
+                    recordsIncidents = !checkOnly && !request.SkipHistory,
                     systemProxyConflict = systemConflict,
                     codexProxyConflict = pinned,
                     launchAllowed = conflict is null,
@@ -112,9 +130,12 @@ internal static partial class RoviaCli
                 startup.Token.ThrowIfCancellationRequested();
                 if (request.SystemProxy && !checkOnly) Console.Error.WriteLine("External Windows proxy. Its DNS and upstream policies are unknown.");
                 if (!checkOnly) Console.Error.WriteLine($"Rovia task {sessionId}, operation {operationId}. {TaskCoverage}");
+                if (systemConflict && request.AcceptSystemConflict)
+                    Console.Error.WriteLine("Windows proxy conflict acknowledged. Verify actual TCP observations with paths --json.");
                 void Ready(TaskRoute route)
                 {
                     startup.CancelAfter(Timeout.InfiniteTimeSpan);
+                    if (request.DurationMs is int duration) lifetime.CancelAfter(duration);
                     host.Ready(route);
                 }
                 if (shared is not null)
