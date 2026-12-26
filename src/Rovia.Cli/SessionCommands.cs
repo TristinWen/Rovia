@@ -109,6 +109,7 @@ internal static partial class RoviaCli
             verifiedAt = route?.VerifiedAt.ToUniversalTime(),
             measurementAgeMs = route is null ? (double?)null : Math.Max(0, (DateTimeOffset.UtcNow - route.VerifiedAt).TotalMilliseconds),
             latencyMs = route?.LatencyMs,
+            path = session.Path ?? new TaskPathEvidence(),
             coverage = TaskCoverage
         };
     }

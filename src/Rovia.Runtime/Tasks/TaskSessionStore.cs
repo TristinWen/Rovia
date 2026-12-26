@@ -44,6 +44,9 @@ public sealed record TaskProcess(int Id, long StartedUtcTicks)
 public sealed record TaskSessionInfo(string Id, TaskProcess Owner, DateTimeOffset CreatedAt, bool ProxyDns,
     TaskRoute? Route = null, bool Stopping = false)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TaskPathEvidence? Path { get; init; }
+
     public string State => Stopping ? "stopping" : Route is null ? "starting" : "running";
 }
 
@@ -53,6 +56,7 @@ public sealed record TaskCleanupResult(int Removed, int Live, int Skipped, int F
 /// <summary>Discovers user-owned task launchers and stops them through their own local control pipes.</summary>
 public sealed class TaskSessionStore(string dataDirectory)
 {
+    internal string DataDirectory { get; } = Path.GetFullPath(dataDirectory);
     private readonly string _root = Path.Combine(Path.GetFullPath(dataDirectory), "sessions");
 
     public static bool ValidId(string id) => Guid.TryParseExact(id, "N", out Guid parsed) && parsed.ToString("N") == id;
@@ -130,7 +134,7 @@ public sealed class TaskSessionStore(string dataDirectory)
                 throw new TaskRouteException("session_unavailable");
             TaskSessionInfo? info = JsonSerializer.Deserialize<TaskSessionInfo>(stream);
             if (info is null || info.Id != id || info.Owner is null || info.Owner.Id <= 0 || info.Owner.StartedUtcTicks <= 0 ||
-                info.Route is { Port: < 1 or > 65535 })
+                info.Route is { Port: < 1 or > 65535 } || info.Path?.Valid() == false)
                 throw new TaskRouteException("session_unavailable");
             if (requireCanonical)
             {
