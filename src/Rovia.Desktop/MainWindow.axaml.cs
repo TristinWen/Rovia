@@ -58,14 +58,17 @@ public partial class MainWindow : Window
                 SearchBox.Clear();
         };
         Closed += (_, _) => { _timer.Stop(); _closed.Cancel(); };
-        Opened += async (_, _) =>
+        // Avalonia fires Opened again when a tray click shows the hidden window.
+        Opened += FirstOpen;
+        async void FirstOpen(object? sender, EventArgs args)
         {
+            Opened -= FirstOpen;
             LoadSettings();
             LogLevelComboBox.SelectionChanged += LogLevelChanged;
             await RefreshAsync(reload: true);
             if (!_closed.IsCancellationRequested)
                 _timer.Start();
-        };
+        }
         _timer.Tick += async (_, _) =>
         {
             if (WindowState != WindowState.Minimized || tray?.IsVisible == true)

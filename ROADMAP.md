@@ -231,3 +231,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R8/R10/R12 · Show sampled TCP paths, resource totals and process outcomes in the task center. Confirm single-session stops and history removal before changing state.
 - R15 · Publish a checked win-x64 archive with a hash sidecar and explicit signing mode.
 - R13 · Verify the standby backend before use and allow one-way failover for new connections.
+- R6 · Prevent duplicate initialization and settings rewrites on tray restore.
