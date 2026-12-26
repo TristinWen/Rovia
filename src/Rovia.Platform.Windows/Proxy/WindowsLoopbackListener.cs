@@ -45,14 +45,14 @@ public static class WindowsLoopbackListener
         return ipv6 is null ? null : FindOwner(port, ipv4, ipv6);
     }
 
-    private static byte[]? ReadTable(AddressFamily family)
+    internal static byte[]? ReadTable(AddressFamily family, int tableClass = OwnerPidListener)
     {
         // Allow for listeners arriving between the size hint and the next snapshot.
         int size = 4096;
         for (int attempt = 0; attempt < 3 && size is >= 4 and <= 16 * 1024 * 1024; attempt++)
         {
             byte[] buffer = new byte[size];
-            uint status = GetExtendedTcpTable(buffer, ref size, false, family, OwnerPidListener, 0);
+            uint status = GetExtendedTcpTable(buffer, ref size, false, family, tableClass, 0);
             if (status == 0) return buffer;
             if (status != InsufficientBuffer) break;
         }
