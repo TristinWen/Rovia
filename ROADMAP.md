@@ -274,3 +274,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.2 · Make fast checks the default for explicit standby and allow opting out without disabling workload checks. Expose the selected mode and heartbeat interval in launch previews and validate flag placement.
 - R15.2 · Show fast failover and its traffic cost in the session planner, with matching previews and copied commands.
 - R15.2 · Use a responding verification target for later heartbeats on the same primary. Keep endpoint selection local to the session and cover a provider-specific outage.
+- R15.2 · Document fast and low-traffic launch commands and the additional HTTPS checks. Distinguish route promotion from application recovery and describe when connections close.

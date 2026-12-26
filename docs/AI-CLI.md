@@ -11,6 +11,36 @@ for one proxy-aware program. The shared host affects other applications.
 | Shared host | `rovia connect-auto --stable` | The host stays connected after the CLI or Desktop closes. |
 | Read-only inspection | `rovia mcp --stdio` | The MCP process exits when the client closes stdin. |
 
+## One Codex task with a standby route
+
+Use two distinct saved route handles. Preview the setup before starting a task.
+
+```text
+rovia run --profile <primary> --standby <backup> --dry-run --json -- codex
+rovia run --profile <primary> --standby <backup> -- codex
+rovia run --profile <primary> --standby <backup> --standby-low-traffic -- codex
+```
+
+The same client process keeps one loopback proxy address. Neither a second Codex
+process nor an automatic replay of the command is involved. A pinned Codex proxy or
+Windows proxy conflict still needs attention. Avoid concurrent edits in the same
+workspace if you choose to launch two separate clients instead.
+
+Fast failover is on by default with `--standby`. The dry run reports `fastFailover`
+and the nominal `heartbeatIntervalMs`. A session normally sends one HTTPS HEAD
+about two seconds after the previous check completes. A miss starts fresh connections
+to separate health targets through the primary while the standby repeats its egress
+and configured workload checks. A failed standby check cannot authorize a switch.
+Both modes retain normal workload checks. The low-traffic flag disables the extra
+heartbeat and confirmation path. A silent outage can then take tens of seconds to detect.
+
+After confirmed transport loss the relay closes stale streams so the client can reconnect
+through the verified standby. A workload-only switch preserves existing streams. Watch
+`paths --json` and `incident last --json` for `standby-promoted`. It records a route change.
+Model recovery and tool success need independent verification. Check the final turn and
+the actual work before retrying any action with side effects. This mode promotes at most
+once, requires a working backup and cannot move existing stream state across connections.
+
 ## Prepare a route
 
 ```text
