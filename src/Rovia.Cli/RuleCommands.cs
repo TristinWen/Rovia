@@ -19,6 +19,13 @@ internal static partial class RoviaCli
             case ["use", var selected]:
                 store.Save(store.Read(selected), true);
                 return Reply(new { reconnectRequired = true });
+            case ["snapshot"]:
+                return Reply(new { snapshotId = new RuleSnapshots(directory).Capture() });
+            case ["snapshots"]:
+                return Reply(new { snapshots = new RuleSnapshots(directory).List() });
+            case ["restore", var snapshotId]:
+                new RuleSnapshots(directory).Restore(snapshotId);
+                return Reply(new { reconnectRequired = true });
             case ["reset"]:
                 store.Reset();
                 return Reply(new { reconnectRequired = true });
