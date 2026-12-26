@@ -178,7 +178,7 @@ internal static partial class RoviaCli
                         candidates = (await engine.RankNodesAsync(startup.Token))
                             .Where(row => row.Health.State != NodeHealthState.Offline).Select(row => row.Node).ToArray();
                     }
-                    var verifier = new MultiTargetEgressVerifier(new HttpEgressProbe());
+                    var verifier = new MultiTargetEgressVerifier(Rovia.Runtime.Diagnostics.DiagnosticHttp.ReachabilityProbe());
                     StandbyBackend? standby = null;
                     Rovia.Core.Abstractions.IProxyBackend Backend(int port)
                     {
@@ -191,6 +191,7 @@ internal static partial class RoviaCli
                         return standby = new StandbyBackend(port, CreateTaskBackend, candidates[1], Verify,
                             host.ClearBackendConfigs, host.StandbyEvent)
                         {
+                            FastFailover = true,
                             VerifyPeer = OperatingSystem.IsWindows() ? Rovia.Platform.Windows.Proxy.WindowsTaskPathGuard.Verify : null
                         };
                     }

@@ -24,7 +24,7 @@ public sealed class StandbyBackendTests
         public long Ticks;
         public Func<int, CancellationToken, Task<bool>> Check = (_, _) => Task.FromResult(true);
 
-        public Fixture(int intervalMs = 0)
+        public Fixture(int intervalMs = 0, Func<bool, CancellationToken, Task<bool>>? heartbeat = null)
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -37,6 +37,8 @@ public sealed class StandbyBackendTests
                 return Check(uri.Port, token);
             }, () => Cleanups++, Events.Add)
             {
+                FastFailover = heartbeat != null,
+                Reachability = heartbeat,
                 TickCount = () => Ticks,
                 ProbeInterval = TimeSpan.FromMilliseconds(intervalMs)
             };
@@ -119,6 +121,42 @@ public sealed class StandbyBackendTests
         await f.Backend.StartAsync(f.Primary);
         await f.First.StopAsync();
         Assert.False((await f.Backend.GetStatusAsync()).IsRunning);
+        Assert.DoesNotContain("standby-promoted", f.Events);
+    }
+
+    [Fact]
+    public async Task FastLossConfirmsThenUsesOneFreshAcceptanceBeforeOrdinaryPoll()
+    {
+        List<bool> phases = [];
+        await using var f = new Fixture(30_000, (confirm, _) =>
+        {
+            phases.Add(confirm);
+            return Task.FromResult(false);
+        });
+        await f.Backend.StartAsync(f.Primary);
+        var original = await f.Backend.GetStatusAsync();
+        f.Backend.Arm();
+        f.Ticks = 2_000;
+        var next = await f.Backend.GetStatusAsync();
+        Assert.Equal(f.Backup.Id, next.NodeId);
+        Assert.Equal(original.LocalEndpoint, next.LocalEndpoint);
+        Assert.Equal(new[] { false, true }, phases);
+        Assert.Equal(2, f.Verifications);
+        f.Ticks += 5_000;
+        Assert.Equal(f.Backup.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        Assert.Equal(2, phases.Count);
+        Assert.Single(f.Events, code => code == "standby-promoted");
+    }
+
+    [Fact]
+    public async Task FailedFastAcceptanceDoesNotDisruptHealthyPrimary()
+    {
+        await using var f = new Fixture(30_000, (_, _) => Task.FromResult(false));
+        await f.Backend.StartAsync(f.Primary);
+        f.Backend.Arm();
+        f.Check = (_, _) => Task.FromResult(false);
+        f.Ticks = 2_000;
+        Assert.Equal(f.Primary.Id, (await f.Backend.GetStatusAsync()).NodeId);
         Assert.DoesNotContain("standby-promoted", f.Events);
     }
 

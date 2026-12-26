@@ -27,6 +27,10 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
     private BackendStatus? _first;
     private BackendStatus? _second;
     private DrainingRelay? _relay;
+    private StandbyWatch? _watch;
+    private StandbyHeartbeat? _heartbeat;
+    public bool FastFailover { get; init; }
+    internal Func<bool, CancellationToken, Task<bool>>? Reachability { get; init; }
     private bool _armed, _promoted, _unavailable, _failed, _disposed;
     private int _misses;
     private long _next;
@@ -107,6 +111,17 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
             throw new InvalidOperationException("Standby can only be armed once, after startup.");
         _lastPoll = TickCount();
         _next = _lastPoll + (long)ProbeInterval.TotalMilliseconds;
+        if (FastFailover)
+        {
+            var check = Reachability;
+            if (check == null)
+            {
+                _heartbeat = new(Endpoint(_first!.LocalEndpoint!.Port),
+                    VerifyPeer == null ? null : port => VerifyPeer(_first, port));
+                check = _heartbeat.ReachableAsync;
+            }
+            _watch = new(check, token => VerifiedAsync(_secondary!, _second!, token), TickCount);
+        }
         _armed = true;
     }
 
@@ -156,6 +171,7 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
             if (!_promoted && !_unavailable && !await CurrentAsync(_secondary!, _second!, token))
             {
                 _unavailable = true;
+                await StopWatchAsync();
                 report("standby-unavailable");
             }
 
@@ -163,22 +179,31 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
             if (!_armed)
                 return alive && !_unavailable ? Visible(identity) : Fail();
 
-            if (alive && !await UnhealthyAsync(active, identity, token)) return Visible(identity);
+            bool verifiedLoss = alive && _watch != null && await _watch.PollAsync();
+            token.ThrowIfCancellationRequested();
+            if (alive && !verifiedLoss && !await UnhealthyAsync(active, identity, token)) return Visible(identity);
             if (_promoted)
             {
                 report("standby-lost");
                 return Fail();
             }
 
+            await StopWatchAsync();
             await StopProbeAsync();
             report("primary-unhealthy");
-            if (_unavailable || !await VerifiedAsync(_secondary!, _second!, token))
+            // The fast path already ran full acceptance in parallel with confirmation.
+            // Recheck identity at the cutover, including after pending probes drain.
+            if (_unavailable || !(verifiedLoss
+                ? await CurrentAsync(_secondary!, _second!, token)
+                : await VerifiedAsync(_secondary!, _second!, token)))
             {
                 if (!_unavailable) report("standby-unavailable");
                 return Fail();
             }
             token.ThrowIfCancellationRequested();
-            _relay.SwitchTo(_second!.LocalEndpoint!.Port);
+            int nextPort = _second!.LocalEndpoint!.Port;
+            if (!alive || verifiedLoss) _relay.SwitchAndRetire(nextPort);
+            else _relay.SwitchTo(nextPort); // A service-only failure need not break an existing stream.
             _promoted = true;
             _misses = 0;
             _lastPoll = TickCount();
@@ -253,12 +278,25 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
         }
     }
 
+    private async Task StopWatchAsync()
+    {
+        if (_watch == null) return;
+        try { await _watch.DisposeAsync(); }
+        finally
+        {
+            _heartbeat?.Dispose();
+            _heartbeat = null;
+            _watch = null;
+        }
+    }
+
     private async Task ShutdownAsync()
     {
         _stop.Cancel();
         try
         {
-            await StopProbeAsync();
+            try { await StopWatchAsync(); }
+            finally { await StopProbeAsync(); }
         }
         finally
         {

@@ -24,7 +24,8 @@ public static class DiagnosticHttp
         target.UserInfo.Length == 0 && target.Query.Length == 0 && target.Fragment.Length == 0 &&
         !target.IsLoopback && target.IdnHost.Contains('.') && !target.IdnHost.EndsWith(".local", StringComparison.OrdinalIgnoreCase);
 
-    internal static SocketsHttpHandler ThroughProxy(Uri proxy, Action<double>? onConnected = null)
+    internal static SocketsHttpHandler ThroughProxy(Uri proxy, Action<double>? onConnected = null,
+        Func<int, bool>? verifyPeer = null)
     {
         if (!IsProxy(proxy))
             throw new ArgumentException("An active numeric loopback proxy is required.");
@@ -49,6 +50,8 @@ public static class DiagnosticHttp
                 {
                     long start = Stopwatch.GetTimestamp();
                     await socket.ConnectAsync(endpoint, token);
+                    if (verifyPeer != null && (socket.LocalEndPoint is not IPEndPoint source || !verifyPeer(source.Port)))
+                        throw new IOException("The proxy connection owner changed.");
                     onConnected?.Invoke(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
                     return new NetworkStream(socket, ownsSocket: true);
                 }

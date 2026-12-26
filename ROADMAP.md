@@ -269,3 +269,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.2 · Reject late HTTP successes after cancellation or timeout and preserve unsuccessful response classifications.
 - R15.2 · Preserve standby transitions and failure evidence in bounded timelines during long Codex sessions.
 - R15.2 · Allow a verified cutover to retire stalled streams without replay while keeping graceful switches available.
+- R15.2 · Confirm a missed HTTPS heartbeat over fresh connections while verifying the backup against the complete workload. Keep full health checks, reject stale decisions and retire old streams only on confirmed transport loss.
