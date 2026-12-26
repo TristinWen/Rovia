@@ -211,3 +211,4 @@ Update this file in the same commit as changes to implementation or validation s
 ## Delivery log
 
 - R6 · Use a fresh UDP relay for the second pinned HY2 handshake. Verify local HY2 and TUIC against matching and mismatched pins.
+- R7 · Inspect common proxy overrides, listeners and network indicators using doctor --json.
