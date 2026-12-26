@@ -295,3 +295,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3 · Document the Windows startup prompt, verified 10808 handoff and measured Codex workflow. Separate initial acceptance from the week of background samples and state the limits of the rollback checks.
 - R15.3.1 · Validate the active listener before showing read-only status and skip privileged log polling. Separate tray and management activation and explain controls in both languages.
 - R15.3.1 · Limit the elevated action to a fixed installed host with a clean process environment and interactive logon. Reuse a verified live session and test identity, occupied ports and bounded network retries.
+- R15.3.1 · Launch the tray as the interactive user without requesting a second connection. Respect the observation lock, original deadline and manual stop marker.
