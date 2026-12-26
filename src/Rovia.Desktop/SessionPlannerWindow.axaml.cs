@@ -29,7 +29,9 @@ public partial class SessionPlannerWindow : Window
         Reset.Content = Pick("Reset", "重置");
         Folder.Watermark = Pick("Optional local folder", "可选，本地项目目录");
         PrimaryLabel.Text = Pick("Primary route", "主线路");
-        BackupLabel.Text = Pick("Backup for new connections", "备用线路（仅新连接）");
+        BackupLabel.Text = Pick("Backup route", "备用线路");
+        FastFailover.Content = Pick("Fast failover", "快速切换");
+        FastFailover.IsCheckedChanged += (_, _) => Update();
         RulesLabel.Text = Pick("Session routing policy", "会话分流方案");
         DurationLabel.Text = Pick("Stop the client after", "自动停止客户端");
         Duration.ItemsSource = _minutes.Select(m => m == 0 ? Pick("Unlimited", "不限时") : $"{m} " + Pick("min", "分钟")).ToArray();
@@ -38,8 +40,8 @@ public partial class SessionPlannerWindow : Window
         Overlap.Content = Pick("Allow Windows proxy overlap · actual path may differ", "允许与系统代理共存（实际路径可能不同，仍检查 Codex 配置冲突）");
         Overlap.IsCheckedChanged += (_, _) => Update();
         Private.Content = Pick("Skip receipts and timeline history", "不保存回执和时间线");
-        Hint.Text = Pick("Preview stays offline. Launch probes both routes when standby is selected. A deadline terminates the client. Use a trusted PowerShell terminal.",
-            "预览不联网。启用热备后，启动时验证两条线路，运行中定期探测。到达时限将终止客户端。请在可信的 PowerShell 终端执行。");
+        Hint.Text = Pick("Preview stays offline. A deadline stops the client. Run the command in a trusted PowerShell terminal.",
+            "预览不联网。到达时限将终止客户端。请在可信的 PowerShell 终端执行命令。");
         Preview.Content = Pick("Check launch plan", "检查启动条件");
         Copy.Content = Pick("Copy PowerShell command", "复制 PowerShell 命令");
         foreach (var box in new[] { Primary, Backup, Rules, Duration })
@@ -137,7 +139,11 @@ public partial class SessionPlannerWindow : Window
     private string[] Args(bool preview)
     {
         List<string> args = ["run", "--profile", _routes[Primary.SelectedIndex]];
-        if (Backup.SelectedIndex > 0) args.AddRange(["--standby", _routes[Backup.SelectedIndex]]);
+        if (Backup.SelectedIndex > 0)
+        {
+            args.AddRange(["--standby", _routes[Backup.SelectedIndex]]);
+            if (FastFailover.IsChecked == false) args.Add("--standby-low-traffic");
+        }
         if (Rules.SelectedIndex > 0) args.AddRange(["--policy", (string)Rules.SelectedItem!]);
         if (!string.IsNullOrEmpty(Folder.Text)) args.AddRange(["--workspace", Folder.Text]);
         if (Deny.IsChecked == true) args.Add("--deny-direct");
@@ -159,6 +165,12 @@ public partial class SessionPlannerWindow : Window
     {
         _revision++;
         Preview.IsEnabled = Copy.IsEnabled = false;
+        FastFailover.IsEnabled = StandbyHint.IsVisible = Backup.SelectedIndex > 0;
+        StandbyHint.Text = (FastFailover.IsChecked == false
+            ? Pick("Low traffic skips the extra HTTPS checks. ", "低流量模式会跳过额外的 HTTPS 探测。")
+            : Pick("A healthy route gets one extra HTTPS check about every 2 s. ", "线路正常时，约每 2 秒额外发起一次 HTTPS 探测。"))
+            + Pick("Both modes verify both routes at launch and keep workload checks. Confirmed loss may close stalled connections. Rovia never replays tasks.",
+                "两种模式都会在启动时验证主备线路，并保留工作流检查。确认断线后可能关闭停滞连接，任务不会重放。");
         Command.Text = Note.Text = "";
         if (!_loaded || !_valid) return;
         if (_routes.Count == 1) { Note.Text = Pick("Import a route first.", "请先导入节点。"); return; }

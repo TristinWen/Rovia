@@ -7,8 +7,8 @@
       <Button Grid.Column="1" Classes="flat" x:Name="CopyTemplate"/>
     </Grid>
     <ScrollViewer Grid.Row="1">
-      <StackPanel Spacing="10" Margin="0,0,6,0">
-        <Border Classes="panel" Padding="14,11"><StackPanel Spacing="10">
+      <StackPanel Spacing="8" Margin="0,0,6,0">
+        <Border Classes="panel" Padding="14,11"><StackPanel Spacing="8">
           <TextBlock Classes="title" x:Name="ProjectLabel"/>
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <TextBox x:Name="Folder" IsReadOnly="True" TextWrapping="NoWrap"/>
@@ -18,17 +18,22 @@
           <TextBlock x:Name="Targets" Classes="subtle" TextWrapping="Wrap"/>
         </StackPanel></Border>
         <Border Classes="panel" Padding="14,11">
-          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="6">
-            <TextBlock x:Name="PrimaryLabel"/><TextBlock x:Name="BackupLabel" Grid.Column="1"/>
+          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="5">
+            <TextBlock x:Name="PrimaryLabel" VerticalAlignment="Center"/>
+            <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock x:Name="BackupLabel" VerticalAlignment="Center"/>
+              <CheckBox x:Name="FastFailover" Grid.Column="1" IsChecked="True" IsEnabled="False"/>
+            </Grid>
             <ComboBox Grid.Row="1" HorizontalAlignment="Stretch" x:Name="Primary"/>
             <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" x:Name="Backup"/>
-            <TextBlock Grid.Row="2" x:Name="RulesLabel"/>
-            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DurationLabel"/>
-            <ComboBox Grid.Row="3" HorizontalAlignment="Stretch" x:Name="Rules"/>
-            <ComboBox Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" x:Name="Duration"/>
-            <CheckBox x:Name="Deny" Grid.Row="4" Grid.ColumnSpan="2"/>
-            <CheckBox x:Name="Overlap" Grid.Row="6" Grid.ColumnSpan="2"/>
-            <CheckBox x:Name="Private" Grid.Row="5" Grid.ColumnSpan="2"/>
+            <TextBlock Grid.Row="2" Grid.ColumnSpan="2" x:Name="StandbyHint" Classes="subtle" TextWrapping="Wrap" IsVisible="False"/>
+            <TextBlock Grid.Row="3" x:Name="RulesLabel"/>
+            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="DurationLabel"/>
+            <ComboBox Grid.Row="4" HorizontalAlignment="Stretch" x:Name="Rules"/>
+            <ComboBox Grid.Row="4" Grid.Column="1" HorizontalAlignment="Stretch" x:Name="Duration"/>
+            <CheckBox x:Name="Deny" Grid.Row="5" Grid.ColumnSpan="2"/>
+            <CheckBox x:Name="Private" Grid.Row="6" Grid.ColumnSpan="2"/>
+            <CheckBox x:Name="Overlap" Grid.Row="7" Grid.ColumnSpan="2"/>
           </Grid>
         </Border>
         <TextBlock Classes="subtle" TextWrapping="Wrap" x:Name="Hint"/>
