@@ -48,15 +48,20 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
     public async Task StartAsync(ProxyNode node, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
+        DrainingRelay? pending = null;
         try
         {
-            if (_disposed || _primary != null || _failed || node.Id == backup.Id || listenPort is < 1 or > 65535)
+            if (_disposed || _primary != null || _failed || node.Id == backup.Id || listenPort is < 0 or > 65535)
                 throw new InvalidOperationException("A standby task requires two distinct routes and one fresh listener.");
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, cancellationToken);
-            int primaryPort = LocalPort(listenPort);
+            // Own the client-facing port throughout both handshakes. Until verification
+            // finishes the paused relay rejects connections without forwarding any bytes.
+            int primaryPort = 0, backupPort = 0;
+            pending = new DrainingRelay(0, 128, listenPort, VerifyPeer == null ? null : VerifyConnection, reserveOnly: true);
+            primaryPort = LocalPort(pending.Port);
             _primary = create(primaryPort);
             _first = await StartOneAsync(_primary, node, primaryPort, startup.Token);
-            int backupPort = LocalPort(listenPort, primaryPort);
+            backupPort = LocalPort(pending.Port, primaryPort);
             _secondary = create(backupPort);
             _second = await StartOneAsync(_secondary, backup, backupPort, startup.Token);
             if (!await VerifiedAsync(_secondary, _second, startup.Token) ||
@@ -68,11 +73,14 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
                 var identity = port == primaryPort ? _first : port == backupPort ? _second : null;
                 return identity != null && VerifyPeer!(identity, sourcePort);
             }
-            _relay = new DrainingRelay(primaryPort, 128, listenPort, VerifyPeer == null ? null : VerifyConnection);
+            pending.SwitchTo(primaryPort);
+            _relay = pending;
+            pending = null;
             report("standby-ready");
         }
         catch
         {
+            if (pending != null) await pending.DisposeAsync();
             _failed = true;
             report("standby-unavailable");
             await ShutdownAsync();
@@ -227,7 +235,7 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
         finally { _gate.Release(); }
     }
 
-    private BackendStatus Visible(BackendStatus identity) => identity with { LocalEndpoint = Endpoint(listenPort) };
+    private BackendStatus Visible(BackendStatus identity) => identity with { LocalEndpoint = Endpoint(_relay!.Port) };
 
     private BackendStatus Fail()
     {

@@ -27,10 +27,7 @@ public sealed class StandbyBackendTests
         public Fixture(int intervalMs = 0, Func<bool, CancellationToken, Task<bool>>? heartbeat = null,
             Func<Uri, CancellationToken, Task<bool>>? workload = null)
         {
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            Backend = new StandbyBackend(port, Create, Backup, (uri, token) =>
+            Backend = new StandbyBackend(0, Create, Backup, (uri, token) =>
             {
                 Assert.Equal("http", uri.Scheme);
                 Assert.Equal("127.0.0.1", uri.Host);
@@ -88,6 +85,18 @@ public sealed class StandbyBackendTests
             Disposed = true;
             await StopAsync();
         }
+    }
+
+    [Fact]
+    public async Task ReserveBeforeConnectingAndRejectEarlyTraffic()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await using var pending = new DrainingRelay(0, 128, 0, null, reserveOnly: true);
+        using var contender = new TcpListener(IPAddress.Loopback, pending.Port) { ExclusiveAddressUse = true };
+        Assert.Throws<SocketException>(() => contender.Start());
+        using var early = new TcpClient();
+        await early.ConnectAsync(IPAddress.Loopback, pending.Port, timeout.Token);
+        Assert.Equal(0, await early.GetStream().ReadAsync(new byte[1], timeout.Token));
     }
 
     [Theory]

@@ -21,10 +21,10 @@ public sealed class DrainingRelay : IAsyncDisposable
     public DrainingRelay(int initialPort, int maxConnections = 128, int listenPort = 0)
         : this(initialPort, maxConnections, listenPort, null) { }
 
-    internal DrainingRelay(int initialPort, int maxConnections, int listenPort, Func<int, int, bool>? verifyPeer)
+    internal DrainingRelay(int initialPort, int maxConnections, int listenPort, Func<int, int, bool>? verifyPeer, bool reserveOnly = false)
     {
         _verifyPeer = verifyPeer;
-        if (initialPort is < 1 or > 65535 || initialPort == listenPort)
+        if (reserveOnly ? initialPort != 0 : initialPort is < 1 or > 65535 || initialPort == listenPort)
             throw new ArgumentOutOfRangeException(nameof(initialPort));
         if (maxConnections is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(maxConnections));
         _limit = maxConnections;
