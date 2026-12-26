@@ -54,6 +54,7 @@ public sealed class DesktopLaunchTests : IDisposable
         string name = DesktopLaunch.ActivationName(path);
         Assert.Equal(name, DesktopLaunch.ActivationName(Path.Combine(path, ".")));
         Assert.NotEqual(name, DesktopLaunch.ActivationName(Path.Combine(path, "other")));
+        Assert.NotEqual(name, DesktopLaunch.ActivationName(path, administrator: true));
         if (!OperatingSystem.IsWindows()) return;
         using var primary = new EventWaitHandle(false, EventResetMode.AutoReset, name, out bool first);
         using var secondary = new EventWaitHandle(false, EventResetMode.AutoReset, name, out bool second);
@@ -100,6 +101,70 @@ public sealed class DesktopLaunchTests : IDisposable
         }
         finally { window.Close(); }
         Assert.True(closed);
+    }
+
+    [AvaloniaFact]
+    public async Task TrayObservesLateElevatedHostWithoutConnectingOrChangingIt()
+    {
+        var store = new RuntimeStateStore(Path.Combine(_dir.FullName, "runtime-state.json"));
+        var state = new RuntimeState
+        {
+            IsRunning = true, ProcessId = Environment.ProcessId, StartedAt = DateTimeOffset.UtcNow,
+            TrafficMode = "tun-proxy", LocalEndpoint = "socks5://127.0.0.1:10808/", NodeId = "first"
+        };
+        int checks = 0;
+        bool allowed = false;
+        DesktopRuntime monitor = new(_dir.FullName, _pipe, _ => allowed ? Task.FromResult(state)
+            : throw new UnauthorizedAccessException(), (_, saved) => { checks++; return saved; });
+        var window = new MainWindow(_dir.FullName, launch: new(Tray: true), runtime: monitor,
+            connect: (_, _, _, _, _) => throw new InvalidOperationException("Unexpected start"));
+        try
+        {
+            await window.StartInTrayAsync();
+            Assert.False(window.IsVisible);
+            Assert.Equal(Labels.Offline, window.StatusText.Text);
+            store.Write(state);
+            await window.RefreshAsync();
+            Assert.False(window.IsVisible);
+            Assert.Equal(Labels.Online, window.StatusText.Text);
+            Assert.Contains("10808", window.EndpointText.Text);
+            Assert.Equal(Labels.ReadOnlyStatus, window.PowerText.Text);
+            Assert.Contains("Rovia - Manage", window.MessageText.Text);
+            Assert.False(window.SpeedButton.IsEnabled);
+            Assert.False(window.PowerButton.IsEnabled);
+            window.Show();
+            // No log server exists. A log poll here would block until its three-second timeout.
+            await window.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.True(checks >= 2);
+            window.Hide();
+            allowed = true;
+            await window.RefreshAsync();
+            Assert.Equal(Labels.Disconnect, window.PowerText.Text);
+            Assert.True(window.PowerButton.IsEnabled);
+            Assert.True(window.SpeedButton.IsEnabled);
+            store.Write(state with { IsRunning = false });
+            await window.RefreshAsync();
+            Assert.Equal(Labels.Offline, window.StatusText.Text);
+        }
+        finally { window.Close(); }
+    }
+
+    [Fact]
+    public async Task AFailedVerificationOrUnreachablePipeCannotAuthorizeReadOnlyStatus()
+    {
+        new RuntimeStateStore(Path.Combine(_dir.FullName, "runtime-state.json")).Write(new RuntimeState
+        {
+            IsRunning = true, ProcessId = Environment.ProcessId, StartedAt = DateTimeOffset.UtcNow
+        });
+        int checks = 0;
+        DesktopRuntime Client(Exception error) => new(_dir.FullName, _pipe, _ => throw error,
+            (_, _) => { checks++; return null; });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Client(new UnauthorizedAccessException()).ObserveAsync(CancellationToken.None));
+        Assert.Equal(1, checks);
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            Client(new TimeoutException()).ObserveAsync(CancellationToken.None));
+        Assert.Equal(1, checks);
     }
 
     [AvaloniaFact]

@@ -1,5 +1,6 @@
 ﻿using Avalonia;
 using System;
+using Rovia.Platform.Windows.Security;
 
 namespace Rovia.Desktop;
 
@@ -26,7 +27,7 @@ class Program
         try
         {
             signal = new EventWaitHandle(false, EventResetMode.AutoReset,
-                DesktopLaunch.ActivationName(DesktopRuntime.DataDirectory), out first);
+                DesktopLaunch.ActivationName(DesktopRuntime.DataDirectory, WindowsPrivileges.IsAdministrator), out first);
         }
         catch (UnauthorizedAccessException) { return 3; }
         using (signal)

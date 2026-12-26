@@ -42,8 +42,10 @@ internal sealed record DesktopLaunch(bool Tray = false, bool Connect = false, bo
     public bool Matches(string id) => NodeId == id || NodeId?.StartsWith("route_", StringComparison.Ordinal) == true &&
         NodeId == "route_" + Digest(id.Split('@', 2)[0]);
 
-    public static string ActivationName(string directory) =>
-        @"Local\Rovia.Desktop." + Digest(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)).ToUpperInvariant());
+    // A non-elevated tray and the explicit management window use separate activation signals.
+    public static string ActivationName(string directory, bool administrator = false) =>
+        @"Local\Rovia.Desktop." + (administrator ? "Admin." : "User.") +
+        Digest(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)).ToUpperInvariant());
 
     private static string Digest(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..24].ToLowerInvariant();

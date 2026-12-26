@@ -24,7 +24,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private RouteItem[] _routes = [];
     private RuntimeState? _state;
-    private bool _stopping, _initialized;
+    private bool _stopping, _initialized, _readOnly;
     private bool _unknown, _transition, _measuring, _editing, _probing, _command, _polling;
     private long _cursor, _generation;
     private string _logLevel = "info";
@@ -32,16 +32,16 @@ public partial class MainWindow : Window
     private bool Running => _state is { IsRunning: true };
     private RouteItem? Selected => NodeList.SelectedItem as RouteItem;
     private string Mode => (ModeComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "system-proxy";
-    private string ModeHint => Mode switch { "tun" => TunHint, "tun-proxy" => TunProxyHint, _ => ProxyHint };
+    private string ModeHint => _readOnly ? ManageHint : Mode switch { "tun" => TunHint, "tun-proxy" => TunProxyHint, _ => ProxyHint };
 
     public MainWindow() : this(DesktopRuntime.DataDirectory) { }
 
     internal MainWindow(string directory, string? pipe = null, DesktopLaunch? launch = null,
-        Func<string?, string, string, CancellationToken, bool, Task>? connect = null)
+        Func<string?, string, string, CancellationToken, bool, Task>? connect = null, DesktopRuntime? runtime = null)
     {
         _directory = directory;
         _library = new(directory);
-        _runtime = new(directory, pipe);
+        _runtime = runtime ?? new(directory, pipe);
         _launch = launch ?? new();
         _connect = connect ?? _runtime.ConnectAsync;
         InitializeComponent();
@@ -106,7 +106,7 @@ public partial class MainWindow : Window
         await ChangeConnectionAsync();
     }
 
-    private async Task RefreshAsync(bool reload = false)
+    internal async Task RefreshAsync(bool reload = false)
     {
         if (_polling || _transition || _closed.IsCancellationRequested)
             return;
@@ -116,12 +116,12 @@ public partial class MainWindow : Window
         {
             if (!_editing && (reload || IsVisible && NodeTimestamp() != _nodesUpdated))
                 await ReloadAsync();
-            RuntimeState? state = await _runtime.StatusAsync(_closed.Token);
+            DesktopStatus status = await _runtime.ObserveAsync(_closed.Token);
             if (generation != _generation)
                 return;
-            ApplyState(state);
+            ApplyState(status);
             // A hidden tray window needs status, not a second IPC call and virtualized log updates.
-            if (!Running || !IsVisible)
+            if (!Running || _readOnly || !IsVisible)
                 return;
             try
             {
@@ -133,7 +133,7 @@ public partial class MainWindow : Window
                 _cursor = entries[^1].Sequence;
                 ScrollToLast();
             }
-            catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or JsonException)
+            catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or JsonException or UnauthorizedAccessException)
             {
                 // Log delivery is independent of connection state. Retry the same cursor on the next tick.
             }
@@ -146,16 +146,19 @@ public partial class MainWindow : Window
         finally { _polling = false; }
     }
 
-    private void ApplyState(RuntimeState? state)
+    private void ApplyState(DesktopStatus status)
     {
+        RuntimeState? state = status.State;
+        bool accessChanged = status.ReadOnly != _readOnly;
+        _readOnly = status.ReadOnly;
         if (!_unknown && state is null && _state is null) return;
-        if (!_unknown && _state is not null && state is not null &&
+        if (!accessChanged && !_unknown && _state is not null && state is not null &&
             state == (_state with { UpdatedAt = state.UpdatedAt }))
         {
             if (Running) TimeText.Text = Duration(state.StartedAt);
             return;
         }
-        bool changed = _unknown || (state?.IsRunning == true) != Running ||
+        bool changed = accessChanged || _unknown || (state?.IsRunning == true) != Running ||
             state?.StartedAt != _state?.StartedAt || state?.NodeId != _state?.NodeId;
         if (state?.StartedAt != _state?.StartedAt || state?.ProcessId != _state?.ProcessId)
             _cursor = 0;
@@ -167,7 +170,7 @@ public partial class MainWindow : Window
             string message = Running ? $"{Online} · {state!.NodeName}" : Offline;
             Notify(message);
             if (Running) SetMessage(ModeHint);
-            if (state?.LastMessage is { Length: > 0 } detail && detail != "Disconnected cleanly.")
+            if (!_readOnly && state?.LastMessage is { Length: > 0 } detail && detail != "Disconnected cleanly.")
             {
                 AddEvent(Running ? "INFO" : "WARN", detail);
                 ScrollToLast();
@@ -214,8 +217,9 @@ public partial class MainWindow : Window
             empty ? EmptyHint : choosing ? Pick("Select a route or clear the search.", "请选择节点或清空搜索。") :
             selected is null ? $"{Auto}   ·   {Stability}" : $"{selected.Name}   ·   {selected.Protocol}";
         ToolTip.SetTip(RouteText, RouteText.Text);
-        PowerText.Text = _transition ? StatusText.Text : _unknown ? Check : online ? Disconnect : empty ? Import : Connect;
-        PowerButton.IsEnabled = !_transition && (online || _unknown || !_editing && !choosing);
+        PowerText.Text = _transition ? StatusText.Text : _unknown ? Check : _readOnly ? ReadOnlyStatus : online ? Disconnect : empty ? Import : Connect;
+        PowerButton.IsEnabled = !_transition && (_unknown || !_readOnly && (online || !_editing && !choosing));
+        ToolTip.SetTip(PowerButton, _readOnly ? ManageHint : null);
         ModeComboBox.IsEnabled = !locked;
         StableToggle.IsEnabled = !locked && selected is null && !choosing;
         if (online && _state!.RoutePolicy is "adaptive" or "stable")
@@ -229,7 +233,8 @@ public partial class MainWindow : Window
         DeleteButton.IsEnabled = !_editing && !_transition && !_unknown && (!online || selected?.IsActive(_state?.NodeId) != true);
         ImportActions.IsEnabled = !_editing;
         ProbeButton.IsEnabled = !_probing && !empty && !_editing;
-        SpeedButton.IsEnabled = online && !_state!.Switching && !_measuring && !_transition;
+        SpeedButton.IsEnabled = online && !_readOnly && !_state!.Switching && !_measuring && !_transition;
+        ToolTip.SetTip(SpeedButton, _readOnly ? ManageHint : TestHint);
         DiagnoseButton.IsEnabled = !_command && !_transition && !_unknown && (online || selected is not null);
         ExportButton.IsEnabled = !_command;
         TimeText.Text = online ? Duration(_state!.StartedAt) : "—";
@@ -257,13 +262,13 @@ public partial class MainWindow : Window
 
     private async void ConnectSelectedClicked(object? sender, RoutedEventArgs args)
     {
-        if (Running) Notify(ActiveHint);
+        if (Running) Notify(_readOnly ? ManageHint : ActiveHint);
         else if (Selected is not null) await ChangeConnectionAsync();
     }
 
     private async Task ChangeConnectionAsync()
     {
-        if (_unknown || _transition || (!Running && (!PowerButton.IsEnabled || _editing)))
+        if (_readOnly || _unknown || _transition || (!Running && (!PowerButton.IsEnabled || _editing)))
             return;
         bool stopping = Running;
         _stopping = stopping;
@@ -282,7 +287,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { failure = ex; }
         try
         {
-            ApplyState(await _runtime.StatusAsync(_closed.Token));
+            ApplyState(await _runtime.ObserveAsync(_closed.Token));
             if (failure is not null) Notify(Explain(failure), true);
             else if (Running == stopping) Notify(Pick("The requested state was not reached.", "未达到预期连接状态，请检查日志。"), true);
         }
@@ -292,7 +297,7 @@ public partial class MainWindow : Window
 
     private async void SpeedTestClicked(object? sender, RoutedEventArgs args)
     {
-        if (_measuring || !Running || _transition) return;
+        if (_readOnly || _measuring || !Running || _transition) return;
         long generation = _generation;
         _measuring = true;
         RenderStatus();
@@ -300,10 +305,10 @@ public partial class MainWindow : Window
         try
         {
             RuntimeState measured = await _runtime.MeasureAsync(_closed.Token);
-            if (generation != _generation || measured.StartedAt != _state?.StartedAt || measured.NodeId != _state?.NodeId)
+            if (_readOnly || generation != _generation || measured.StartedAt != _state?.StartedAt || measured.NodeId != _state?.NodeId)
                 return;
             bool complete = measured.DownloadMbps.HasValue;
-            if (measured.PerformanceAt is not null) ApplyState(measured);
+            if (measured.PerformanceAt is not null) ApplyState(new(measured));
             Notify(complete ? Measured : measured.LastMessage ?? Unknown, !complete);
         }
         catch (Exception ex)

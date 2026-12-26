@@ -110,6 +110,9 @@ public static class Labels
     public static string MinimizeToTray => Pick("Minimize to tray", "最小化到托盘");
     public static string Offline => Pick("Disconnected", "未连接");
     public static string Online => Pick("Connected", "已连接");
+    public static string ReadOnlyStatus => Pick("Read only", "只读");
+    public static string ManageHint => Pick("Open Rovia - Manage to disconnect, measure speed or view live logs.",
+        "打开「Rovia - Manage」可断开连接、测速或查看实时日志。");
     public static string Unknown => Pick("Status unavailable", "状态未知");
     public static string Connecting => Pick("Connecting…", "正在连接…");
     public static string Stopping => Pick("Disconnecting…", "正在断开…");

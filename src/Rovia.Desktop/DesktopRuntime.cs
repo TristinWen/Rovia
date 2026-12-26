@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Rovia.Platform.Windows.Proxy;
 using Rovia.Runtime.Diagnostics;
 using Rovia.Runtime.Runtime;
 
@@ -28,8 +29,12 @@ internal sealed record CommandResult(int ExitCode, string Output, string Error)
     }
 }
 
+internal readonly record struct DesktopStatus(RuntimeState? State, bool ReadOnly = false);
+
 /// <summary>Separates detached host control, status validation and CLI launching from the window.</summary>
-internal sealed class DesktopRuntime(string directory, string? pipeName = null)
+internal sealed class DesktopRuntime(string directory, string? pipeName = null,
+    Func<CancellationToken, Task<RuntimeState>>? readStatus = null,
+    Func<string, RuntimeState, RuntimeState?>? verifySnapshot = null)
 {
     private readonly RuntimeStateStore _store = new(Path.Combine(directory, "runtime-state.json"));
     private readonly RuntimeControlClient _client = new(pipeName ?? $"rovia-{Environment.UserName}");
@@ -37,15 +42,30 @@ internal sealed class DesktopRuntime(string directory, string? pipeName = null)
     public static string DataDirectory => Environment.GetEnvironmentVariable("ROVIA_DATA_DIR")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rovia");
 
-    public async Task<RuntimeState?> StatusAsync(CancellationToken token)
+    public async Task<RuntimeState?> StatusAsync(CancellationToken token) => (await ObserveAsync(token)).State;
+
+    public async Task<DesktopStatus> ObserveAsync(CancellationToken token)
     {
         RuntimeState? saved = await Task.Run(_store.Read, token);
         if (saved is not { IsRunning: true })
-            return saved;
-        RuntimeState live = await _client.SendAsync("status", cancellationToken: token);
+            return new(saved);
+        RuntimeState live;
+        try
+        {
+            live = await (readStatus?.Invoke(token) ?? _client.SendAsync("status", cancellationToken: token));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // A standard user's tray cannot control the elevated host. Require independent
+            // process, listener, route and system proxy verification on every refresh.
+            var verify = verifySnapshot ?? VerifiedProxySnapshot.Read;
+            var verified = await Task.Run(() => verify(directory, saved), token);
+            if (verified == null) throw;
+            return new(verified, ReadOnly: true);
+        }
         if (live.ProcessId != saved.ProcessId || live.StartedAt != saved.StartedAt)
             throw new IOException("The runtime session changed. Refresh to retry.");
-        return live;
+        return new(live);
     }
 
     public Task<IReadOnlyList<RuntimeLiveLogEntry>> LogsAsync(long cursor, CancellationToken token) =>

@@ -132,10 +132,11 @@ public partial class MainWindow
     {
         if (tray == null || trayStatus == null) return;
         string title = $"Rovia · {StatusText.Text}";
+        if (_readOnly && !_unknown) title += $" · {ReadOnlyStatus}";
         if (tray.ToolTipText == title) return;
         try { tray.Icon = StatusIcon(); }
         catch (Exception) { tray.Icon = Icon; }
         tray.ToolTipText = title;
-        trayStatus.Header = title;
+        trayStatus.Header = _readOnly && !_unknown ? $"{title} · Rovia - Manage" : title;
     }
 }
