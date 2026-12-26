@@ -1,0 +1,55 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Rovia.Desktop.RouteLabWindow"
+        Width="890" Height="688" MinWidth="800" MinHeight="615"
+        WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="24,20" RowSpacing="14">
+    <Grid RowDefinitions="Auto,Auto" RowSpacing="5">
+      <TextBlock x:Name="Heading" Classes="title" FontSize="23"/>
+      <TextBlock x:Name="Scope" Grid.Row="1" Classes="subtle" TextWrapping="Wrap"/>
+    </Grid>
+    <Border Grid.Row="1" Classes="panel" Padding="16">
+      <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="9">
+        <Grid ColumnDefinitions="1.3*,1.2*,100,108" ColumnSpacing="9">
+          <TextBox x:Name="Domain" MaxLength="253"/>
+          <TextBox x:Name="Ip" Grid.Column="1" MaxLength="46"/>
+          <TextBox x:Name="Port" Grid.Column="2" Text="443" MaxLength="5"/>
+          <ComboBox x:Name="Network" Grid.Column="3" HorizontalAlignment="Stretch"/>
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="1.3*,*,*,Auto" ColumnSpacing="9">
+          <TextBox x:Name="ProcessName" MaxLength="240"/>
+          <ComboBox x:Name="Protocol" Grid.Column="1" HorizontalAlignment="Stretch"/>
+          <ComboBox x:Name="Inbound" Grid.Column="2" HorizontalAlignment="Stretch"/>
+          <Button x:Name="Preview" Grid.Column="3" Click="PreviewClicked" Classes="primary"/>
+        </Grid>
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" ColumnSpacing="15" Margin="2,6,2,2">
+          <StackPanel Spacing="4">
+            <TextBlock x:Name="CurrentLabel" Classes="subtle"/>
+            <TextBlock x:Name="Current" FontSize="16" TextWrapping="Wrap"/>
+          </StackPanel>
+          <TextBlock Grid.Column="1" FontSize="18" VerticalAlignment="Center" Text="→" Foreground="#8BA9CD"/>
+          <StackPanel Grid.Column="2" Spacing="4">
+            <TextBlock x:Name="DraftLabel" Classes="subtle"/>
+            <TextBlock x:Name="Proposed" FontSize="16" TextWrapping="Wrap" Foreground="#69DFFF"/>
+          </StackPanel>
+        </Grid>
+      </Grid>
+    </Border>
+    <Border Grid.Row="2" Classes="panel" Padding="16,12">
+      <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+          <TextBlock x:Name="Summary" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <Button x:Name="Lint" Grid.Column="1" Click="LintClicked"/>
+          <Button x:Name="RunSuite" Grid.Column="2" Click="TestClicked"/>
+        </Grid>
+        <TextBlock Grid.Row="1" x:Name="TestHint" Classes="subtle" TextWrapping="Wrap"/>
+        <ListBox Grid.Row="2" x:Name="Report"/>
+      </Grid>
+    </Border>
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="9">
+      <ComboBox x:Name="Library" HorizontalAlignment="Stretch"/>
+      <Button x:Name="Capture" Grid.Column="1" Click="CaptureClicked"/>
+      <Button x:Name="Restore" Grid.Column="2" Click="RestoreClicked"/>
+      <TextBlock x:Name="Notice" Grid.Row="1" Grid.ColumnSpan="3" Classes="subtle" TextWrapping="Wrap"/>
+    </Grid>
+  </Grid>
+</Window>

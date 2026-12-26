@@ -13,6 +13,7 @@ public partial class RulesWindow : Window
 {
     private static readonly string[] Strategies = ["as_is", "prefer_ipv4", "prefer_ipv6", "ipv4_only", "ipv6_only"];
     private readonly RuleProfiles store;
+    private readonly string _directory;
     private readonly List<RoutingRule> rows = [];
     private RoutingConfiguration profile = new();
     private readonly string[] actions = [ProxyRoute, Direct, Block];
@@ -22,6 +23,7 @@ public partial class RulesWindow : Window
 
     internal RulesWindow(string directory)
     {
+        _directory = directory;
         store = new(directory);
         InitializeComponent();
         Library.PlaceholderText = Pick("Saved profiles", "已保存的方案");
@@ -54,6 +56,7 @@ public partial class RulesWindow : Window
         Browse.Content = Pick("Local set", "本地规则集");
         AddRow.Content = Pick("Add rule", "追加规则");
         UpdateRow.Content = Pick("Update row", "更新选中行");
+        OpenLab.Content = Pick("Route lab", "分流实验室");
         SaveProfile.Content = Pick("Save preset", "保存方案");
         ApplyProfile.Content = Pick("Save and apply", "保存并应用");
         try { RefreshNames(); LoadProfile(store.Read()); }
@@ -193,6 +196,19 @@ public partial class RulesWindow : Window
     private void LoadClicked(object? sender, RoutedEventArgs e)
     {
         try { if (Library.SelectedItem is string name) LoadProfile(store.Read(name)); }
+        catch { Error(); }
+    }
+
+    private async void LabClicked(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (await new RouteLabWindow(_directory, Draft()).ShowDialog<bool>(this))
+            {
+                LoadProfile(store.Read());
+                Notice.Text = Pick("Restored active policy. Reconnect to apply.", "已恢复分流快照，重新连接生效。");
+            }
+        }
         catch { Error(); }
     }
 

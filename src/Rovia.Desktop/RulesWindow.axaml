@@ -72,10 +72,11 @@
         </StackPanel>
       </ScrollViewer>
     </Grid>
-    <Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+    <Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
       <TextBlock x:Name="Notice" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#F7C184"/>
-      <Button x:Name="SaveProfile" Grid.Column="1" Click="SaveClicked"/>
-      <Button x:Name="ApplyProfile" Grid.Column="2" Click="SaveClicked" Classes="primary"/>
+      <Button x:Name="OpenLab" Grid.Column="1" Click="LabClicked" Classes="active"/>
+      <Button x:Name="SaveProfile" Grid.Column="2" Click="SaveClicked"/>
+      <Button x:Name="ApplyProfile" Grid.Column="3" Click="SaveClicked" Classes="primary"/>
     </Grid>
   </Grid>
 </Window>
