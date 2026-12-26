@@ -72,6 +72,20 @@ internal static partial class RoviaCli
     private static bool IsDiagnosticConfigFailure(Exception error) =>
         error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or FormatException;
 
+    private static async Task<(RuntimeState State, bool ReadOnly)> ReadHostStatusAsync(string directory, RuntimeState saved)
+    {
+        try
+        {
+            return (await new RuntimeControlClient($"rovia-{Environment.UserName}").SendAsync("status"), false);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            var verified = Rovia.Platform.Windows.Proxy.VerifiedProxySnapshot.Read(directory, saved);
+            if (verified == null) throw;
+            return (verified, true);
+        }
+    }
+
     private static async Task<RuntimeState?> DiagnosticStateAsync(string directory)
     {
         try
@@ -79,7 +93,7 @@ internal static partial class RoviaCli
             RuntimeState? saved = new RuntimeStateStore(Path.Combine(directory, "runtime-state.json")).Read();
             if (saved is not { IsRunning: true })
                 return null;
-            RuntimeState live = await new RuntimeControlClient($"rovia-{Environment.UserName}").SendAsync("status");
+            RuntimeState live = (await ReadHostStatusAsync(directory, saved)).State;
             return SameDiagnosticRoute(saved, live) &&
                    Uri.TryCreate(live.LocalEndpoint, UriKind.Absolute, out Uri? proxy) &&
                    DiagnosticHttp.IsProxy(proxy)

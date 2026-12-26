@@ -25,7 +25,7 @@ internal static partial class RoviaCli
         partial = state.ProxyLatencyMs.HasValue != state.DownloadMbps.HasValue
     };
 
-    private static AgentReply AgentStatus(string operation, RuntimeState? state)
+    private static AgentReply AgentStatus(string operation, RuntimeState? state, bool readOnly = false)
     {
         if (state is not { IsRunning: true })
             return AgentResult(operation, new { isRunning = false }, state: "stopped");
@@ -35,6 +35,7 @@ internal static partial class RoviaCli
         return AgentResult(operation, new
         {
             isRunning = true,
+            readOnly,
             state.Switching,
             routePolicy = state.RoutePolicy is "adaptive" or "manual" or "stable" ? state.RoutePolicy : "unknown",
             nodeId = AgentNodeId(state.NodeId),
@@ -47,7 +48,7 @@ internal static partial class RoviaCli
                 false => "remote-direct",
                 null => "unreported"
             },
-            routeHealth = state.FailoverState.ToString().ToLowerInvariant(),
+            routeHealth = readOnly ? "unknown" : state.FailoverState.ToString().ToLowerInvariant(),
             startedAt = state.StartedAt.ToUniversalTime(),
             updatedAt = state.UpdatedAt.ToUniversalTime(),
             measurement = AgentMeasurement(state)
@@ -67,7 +68,14 @@ internal static partial class RoviaCli
                 : AgentResult(operation, errorCode: "not_connected");
 
         RuntimeControlClient control = new($"rovia-{Environment.UserName}");
-        RuntimeState active = await control.SendAsync("status");
+        RuntimeState active;
+        if (operation == "status")
+        {
+            var snapshot = await ReadHostStatusAsync(directory, stored);
+            if (snapshot.ReadOnly) return AgentStatus(operation, snapshot.State, readOnly: true);
+            active = snapshot.State;
+        }
+        else active = await control.SendAsync("status");
         string? session = AgentSessionId(active);
         if (session != AgentSessionId(stored))
             return AgentResult(operation, errorCode: "unavailable");

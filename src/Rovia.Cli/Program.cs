@@ -488,7 +488,7 @@ internal static partial class RoviaCli
             return 0;
         }
         RuntimeState state = stored.IsRunning
-            ? await new RuntimeControlClient($"rovia-{Environment.UserName}").SendAsync("status")
+            ? (await ReadHostStatusAsync(dataDirectory, stored)).State
             : stored;
         Console.WriteLine($"{(state.IsRunning ? "running" : "stopped")}\t{state.NodeName ?? "-"}\t{state.LocalEndpoint ?? "-"}\t{state.LastMessage}");
         if (state.ProxyLatencyMs.HasValue || state.DownloadMbps.HasValue)
