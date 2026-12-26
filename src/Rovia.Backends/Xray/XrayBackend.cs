@@ -90,8 +90,9 @@ public sealed class XrayBackend(
     {
         if (string.IsNullOrWhiteSpace(message))
             return;
-        string classified = BackendLogLevel.Classify(level, message);
-        _lastError = classified is "WARN" or "ERROR" ? message : _lastError;
-        liveLog?.Invoke(classified, message);
+        var (classified, text) = BackendLogLevel.Normalize(level, message);
+        if (string.IsNullOrWhiteSpace(text)) return;
+        _lastError = classified is "WARN" or "ERROR" ? text : _lastError;
+        liveLog?.Invoke(classified, text);
     }
 }
