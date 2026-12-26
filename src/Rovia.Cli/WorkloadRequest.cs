@@ -19,6 +19,16 @@ internal static partial class RoviaCli
     private sealed record WorkloadRequest(TaskLaunch Launch, WorkloadPlan? Plan, WorkloadGate? Gate, bool SkipHistory = false, bool Active = false, bool SystemProxy = false, bool DenyDirect = false,
         string? Policy = null, int? DurationMs = null, bool AcceptSystemConflict = false, string? Standby = null, bool CodexEvents = false, string? Access = null)
     {
+        // Codex parses its approval policy before the exec subcommand. Recognize
+        // only that prefix, never a later "exec" in a prompt or another command.
+        private static bool IsEventStream(string[] arguments)
+        {
+            bool exec = arguments is ["exec", ..] or
+                ["-a" or "--ask-for-approval", "never" or "on-request", "exec", ..] or
+                ["--ask-for-approval=never" or "--ask-for-approval=on-request", "exec", ..];
+            return exec && arguments.TakeWhile(arg => arg != "--").Contains("--json");
+        }
+
         public static WorkloadRequest Parse(string[] args, string directory, bool checkOnly)
         {
             int split = Array.IndexOf(args, "--");
@@ -88,7 +98,7 @@ internal static partial class RoviaCli
                 acceptSystem && !TaskLaunch.IsCodex(launch.Executable)) throw new TaskRouteException("invalid_arguments");
             skip |= Environment.GetEnvironmentVariable("ROVIA_NO_RECORD") == "1";
             if (events && (active || skip || !TaskLaunch.IsCodex(launch.Executable) ||
-                launch.Arguments is not ["exec", ..] || !launch.Arguments.TakeWhile(arg => arg != "--").Contains("--json")))
+                !IsEventStream(launch.Arguments)))
                 throw new TaskRouteException("invalid_arguments");
             if (name is null) return new(launch, null, null, skip, active, system, false, policy, duration, acceptSystem, standby, events);
             WorkloadPlan plan;
