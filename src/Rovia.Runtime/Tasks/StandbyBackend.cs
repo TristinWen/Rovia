@@ -13,6 +13,9 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
     Func<Uri, CancellationToken, Task<bool>> verify, Action clearConfigs, Action<string> report) : IProxyBackend
 {
     private static readonly BackendStatus Stopped = new(false, null, null, null);
+    // The runner polls every 250 ms. A gap longer than the probe budget may be a
+    // suspended process or machine, but does not prove a system resume.
+    private const long PollGapMs = 15_000;
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _gate = new(1);
     private IProxyBackend? _primary;
@@ -23,9 +26,11 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
     private bool _armed, _promoted, _unavailable, _failed, _disposed;
     private int _misses;
     private long _next;
+    private long _lastPoll;
     private Task<bool>? _health;
     private CancellationTokenSource? _probe;
     public Func<BackendStatus, int, bool>? VerifyPeer { get; init; }
+    internal Func<long> TickCount { get; init; } = static () => Environment.TickCount64;
     internal TimeSpan ProbeInterval { get; init; } = TimeSpan.FromSeconds(30);
     public BackendCapabilities Capabilities => _primary?.Capabilities ?? new(false, false, false, false,
         new HashSet<ProxyProtocol>(Enum.GetValues<ProxyProtocol>()));
@@ -96,7 +101,8 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
     {
         if (_relay == null || _armed || _disposed || _failed)
             throw new InvalidOperationException("Standby can only be armed once, after startup.");
-        _next = Environment.TickCount64 + (long)ProbeInterval.TotalMilliseconds;
+        _lastPoll = TickCount();
+        _next = _lastPoll + (long)ProbeInterval.TotalMilliseconds;
         _armed = true;
     }
 
@@ -169,7 +175,8 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
             _relay.SwitchTo(_second!.LocalEndpoint!.Port);
             _promoted = true;
             _misses = 0;
-            _next = Environment.TickCount64 + (long)ProbeInterval.TotalMilliseconds;
+            _lastPoll = TickCount();
+            _next = _lastPoll + (long)ProbeInterval.TotalMilliseconds;
             report("standby-promoted");
             return Visible(_second);
         }
@@ -187,8 +194,17 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
 
     private async Task<bool> UnhealthyAsync(IProxyBackend active, BackendStatus identity, CancellationToken token)
     {
+        long now = TickCount();
+        if (now - _lastPoll >= PollGapMs)
+        {
+            // Never combine pre-gap health evidence with a transient outage on return.
+            await StopProbeAsync();
+            _misses = 0;
+            _next = now;
+        }
+        _lastPoll = now;
         // Poll the completed result rather than blocking status and cancellation for a full request timeout.
-        if (_health == null && Environment.TickCount64 >= _next)
+        if (_health == null && now >= _next)
         {
             _probe = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             _health = VerifiedAsync(active, identity, _probe.Token);
@@ -199,7 +215,7 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
         _health = null;
         _probe!.Dispose();
         _probe = null;
-        _next = Environment.TickCount64 + (long)ProbeInterval.TotalMilliseconds;
+        _next = TickCount() + (long)ProbeInterval.TotalMilliseconds;
         _misses = healthy ? 0 : _misses + 1;
         return _misses >= 2;
     }

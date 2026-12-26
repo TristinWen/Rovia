@@ -21,9 +21,10 @@ public sealed class StandbyBackendTests
         public int Cleanups;
         public int Verifications;
         public bool PinError;
+        public long Ticks;
         public Func<int, CancellationToken, Task<bool>> Check = (_, _) => Task.FromResult(true);
 
-        public Fixture()
+        public Fixture(int intervalMs = 0)
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -34,7 +35,11 @@ public sealed class StandbyBackendTests
                 Assert.Equal("127.0.0.1", uri.Host);
                 Verifications++;
                 return Check(uri.Port, token);
-            }, () => Cleanups++, Events.Add) { ProbeInterval = TimeSpan.Zero };
+            }, () => Cleanups++, Events.Add)
+            {
+                TickCount = () => Ticks,
+                ProbeInterval = TimeSpan.FromMilliseconds(intervalMs)
+            };
         }
 
         private IProxyBackend Create(int port)
@@ -153,6 +158,70 @@ public sealed class StandbyBackendTests
         Assert.Equal(f.Backup.Id, (await f.Backend.GetStatusAsync()).NodeId);
         Assert.False(f.First.Disposed);
         Assert.Equal(6, f.Verifications);
+    }
+
+    [Fact]
+    public async Task MissBeforeLongPollingGapDoesNotCombineWithTemporaryOutageAfterward()
+    {
+        await using var f = new Fixture(30_000);
+        await f.Backend.StartAsync(f.Primary);
+        f.Backend.Arm();
+        f.Check = (_, _) => Task.FromResult(false);
+        for (int i = 0; i < 120; i++)
+        {
+            f.Ticks += 250;
+            Assert.Equal(f.Primary.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        }
+        Assert.Equal(2, f.Verifications);
+
+        f.Ticks += 600_000;
+        Assert.Equal(f.Primary.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        Assert.Equal(3, f.Verifications);
+        f.Check = (_, _) => Task.FromResult(true);
+        for (int i = 0; i < 120; i++)
+        {
+            f.Ticks += 250;
+            Assert.Equal(f.Primary.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        }
+        Assert.Equal(4, f.Verifications);
+        Assert.Equal(new[] { "standby-ready" }, f.Events);
+    }
+
+    [Fact]
+    public async Task LongPollingGapCancelsPendingHealthProbeAndStartsFreshCheck()
+    {
+        await using var f = new Fixture();
+        await f.Backend.StartAsync(f.Primary);
+        f.Backend.Arm();
+        CancellationToken pending = default;
+        f.Check = async (_, token) =>
+        {
+            pending = token;
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return false;
+        };
+        Assert.True((await f.Backend.GetStatusAsync()).IsRunning);
+        f.Check = (port, _) => Task.FromResult(port == f.Second.Port);
+        f.Ticks += 600_000;
+        Assert.Equal(f.Primary.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        Assert.True(pending.IsCancellationRequested);
+        Assert.Equal(3, f.Verifications);
+        Assert.Equal(f.Backup.Id, (await f.Backend.GetStatusAsync()).NodeId);
+    }
+
+    [Fact]
+    public async Task LongPollingGapNeverExcusesLostBackendIdentity()
+    {
+        await using var f = new Fixture(30_000);
+        await f.Backend.StartAsync(f.Primary);
+        f.Backend.Arm();
+        f.Ticks += 600_000;
+        f.First.Status = f.First.Status with { ProcessStartedUtcTicks = 4321 };
+        Assert.Equal(f.Backup.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        f.Ticks += 600_000;
+        await f.Second.StopAsync();
+        Assert.False((await f.Backend.GetStatusAsync()).IsRunning);
+        Assert.Equal("standby-lost", f.Events[^1]);
     }
 
     [Fact]
