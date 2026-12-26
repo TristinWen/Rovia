@@ -282,3 +282,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3 · Check the listener and accepted socket ownership before each HTTPS sample. Record gaps and resource use across logins without retaining connection details.
 - R15.3 · Preserve the literal category suffix in imported v2rayN rule profiles. Retain the source allowlist and reject path components.
 - R15.3 · Open in the notification area and attach to a running host without reconnecting. Support explicit stable automatic startup and combined TUN and system proxy mode.
+- R15.3 · Read the supported VLESS and pinned HY2 database rows without writing to the original database. Pass links through stdin and verify protected storage and active rule counts before activation.
