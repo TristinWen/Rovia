@@ -22,7 +22,7 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
     public async Task<int> RunAsync(TaskLaunch launch, IEnumerable<ProxyNode> candidates,
         CancellationToken startup, CancellationToken lifetime, Action<TaskRoute>? ready = null,
         Func<Uri, CancellationToken, Task<bool>>? accept = null, bool checkOnly = false, Action? onLaunched = null,
-        WorkloadGate? workload = null)
+        WorkloadGate? workload = null, Action<string>? agentEvent = null)
     {
         // Earlier callers supplied gate.AcceptAsync as the generic callback. Give those calls
         // the same staged publication semantics as an explicitly supplied workload.
@@ -103,35 +103,57 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
             }
 
             // Never retry or replay a child after it has been launched.
-            using Process child = StartChild(launch.CreateChild(endpoint));
+            var client = launch.CreateChild(endpoint);
+            client.RedirectStandardOutput = agentEvent != null;
+            using var outputStop = agentEvent == null ? null : CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+            Task? output = null;
+            using Process child = StartChild(client);
             try
             {
                 // Process.Start is the point of no return, even if readiness publication fails.
                 onLaunched?.Invoke();
                 preparation.Token.ThrowIfCancellationRequested();
                 ready?.Invoke(route with { Child = TaskProcess.Capture(child.Id) });
+                if (agentEvent != null)
+                    output = CodexEvents.Start(child.StandardOutput.BaseStream, agentEvent, outputStop!.Token);
                 Task exited = child.WaitForExitAsync();
                 using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(250));
                 while (!exited.IsCompleted)
                 {
                     Task<bool> tick = timer.WaitForNextTickAsync(lifetime).AsTask();
-                    if (await Task.WhenAny(exited, tick) == exited)
-                        break;
+                    if (output != null)
+                    {
+                        var completed = await Task.WhenAny(exited, tick, output);
+                        if (completed == output)
+                        {
+                            await output;
+                            output = null;
+                        }
+                    }
+                    if (await Task.WhenAny(exited, tick) == exited) break;
                     await tick;
                     if (!(await backend.GetStatusAsync(lifetime)).IsRunning)
                         throw new TaskRouteException("interrupted");
                 }
                 await exited;
+                if (output != null)
+                {
+                    // A descendant may still own the write end of the inherited pipe.
+                    try { await output.WaitAsync(TimeSpan.FromSeconds(5), lifetime); }
+                    catch (TimeoutException) { throw new TaskRouteException("output_failed"); }
+                }
                 return child.ExitCode;
             }
             finally
             {
+                outputStop?.Cancel();
                 if (!child.HasExited)
                 {
                     try { child.Kill(entireProcessTree: true); }
                     catch (InvalidOperationException) when (child.HasExited) { }
                     await child.WaitForExitAsync();
                 }
+                if (output != null) await CodexEvents.SettleAsync(output);
             }
         }
         preparation.Token.ThrowIfCancellationRequested();

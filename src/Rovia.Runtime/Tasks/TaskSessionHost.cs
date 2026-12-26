@@ -105,6 +105,11 @@ public sealed class TaskSessionHost : IAsyncDisposable
 
     private void OnNetworkChange(object? sender, EventArgs e) => Note("network-changed");
 
+    public void AgentEvent(string code)
+    {
+        if (TaskIncident.AgentCode(code)) Note(code);
+    }
+
     public void StandbyEvent(string code)
     {
         if (!TaskSessionInfo.ValidStandby(code)) return;

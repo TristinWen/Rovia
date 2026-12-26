@@ -96,6 +96,7 @@ internal static partial class RoviaCli
                     standby = request.Standby != null,
                     periodicHealthChecks = request.Standby != null,
                     taskPolicy = request.Policy != null,
+                    request.CodexEvents,
                     request.DurationMs,
                     request.AcceptSystemConflict,
                     savesIncident = !checkOnly && !request.SkipHistory,
@@ -192,7 +193,8 @@ internal static partial class RoviaCli
                     TaskRouteRunner runner = new(Backend, verifier, host.ClearBackendConfigs);
                     if (gate is not null) candidates = PreferMeasured(candidates.Take(WorkloadGate.CandidateLimit).ToArray(), request, dataDirectory);
                     exit = await host.ObserveExitAsync(runner.RunAsync(launch, request.Standby == null ? candidates : candidates[..1], startup.Token, lifetime.Token, Ready,
-                        checkOnly: checkOnly, onLaunched: () => { launched = true; standby?.Arm(); }, workload: gate));
+                        checkOnly: checkOnly, onLaunched: () => { launched = true; standby?.Arm(); }, workload: gate,
+                        agentEvent: request.CodexEvents ? host.AgentEvent : null));
                 }
             }
             finally

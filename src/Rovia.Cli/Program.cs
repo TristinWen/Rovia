@@ -728,6 +728,7 @@ internal static partial class RoviaCli
           rovia doctor --fix|--restore --dry-run|--apply --json
           rovia check --workspace <folder>|--template --json
           rovia memory [off|observe|prefer|--workload <name>] --json
+          rovia run --profile <id> --codex-events -- codex exec --json <task>
           rovia paths [--session <id>] --json
           rovia incident last|list|show <id>|clear --json
           rovia sessions [--cleanup] --json

@@ -12,13 +12,16 @@ public sealed record TaskEvent(DateTimeOffset At, string Code);
 public sealed record TaskIncident(string SessionId, DateTimeOffset StartedAt, DateTimeOffset EndedAt, string Mode,
     string Outcome, TaskPathEvidence Path, TaskEvent[] Events)
 {
+    internal static bool AgentCode(string code) => code is "turn-started" or "turn-completed" or "turn-failed" or
+        "tool-started" or "tool-completed" or "tool-failed" or "client-error";
+
     internal static bool Valid(TaskIncident? row) =>
         row is { SessionId: not null, Mode: "system" or "shared" or "task", Path: not null,
             Outcome: "exit-zero" or "exit-error" or "cancelled" or "route-lost" or "interrupted",
             Events.Length: >= 2 and <= 48 } &&
         TaskSessionStore.ValidId(row.SessionId) && row.StartedAt != default && row.EndedAt != default &&
         row.Path.Valid() && row.Events.All(e => e != null && e.At != default &&
-            (TaskSessionInfo.ValidStandby(e.Code) || e.Code is "route-ready" or "child-started" or "expected-peer" or "other-loopback" or "off-loopback" or
+            (AgentCode(e.Code) || TaskSessionInfo.ValidStandby(e.Code) || e.Code is "route-ready" or "child-started" or "expected-peer" or "other-loopback" or "off-loopback" or
                 "network-changed" or "sampling-gap" or "sampling-stopped" or "exit-zero" or "exit-error" or
                 "cancelled" or "route-lost" or "interrupted")) &&
         row.Events[0].Code == "route-ready" && row.Events[^1].Code == row.Outcome;

@@ -140,6 +140,13 @@ public partial class ActivityWindow : Window
 
     private static string Describe(string? code) => code switch
     {
+        "turn-started" => Pick("Codex turn started", "Codex 开始处理"),
+        "turn-completed" => Pick("Codex turn completed", "Codex 回合结束"),
+        "turn-failed" => Pick("Codex turn failed", "Codex 回合失败"),
+        "tool-started" => Pick("Tool started", "工具开始执行"),
+        "tool-completed" => Pick("Tool finished", "工具执行完成"),
+        "tool-failed" => Pick("Tool failed", "工具执行失败"),
+        "client-error" => Pick("Client error", "客户端报告错误"),
         "standby-ready" => Pick("Standby verified", "备用线路已验证"),
         "standby-unavailable" => Pick("Standby unavailable", "备用线路不可用"),
         "primary-unhealthy" => Pick("Primary failed verification", "主线路异常"),

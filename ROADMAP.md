@@ -242,3 +242,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R11 · Review route evidence and manage preferences and history in the desktop task center.
 - R15 · Advertise task and workspace options in CLI capabilities and help. Expose bounded live observations and the last timeline through passive MCP calls.
 - R15 · Keep status updates every three seconds while the window is hidden. Resume normal refresh and retained log reads when the window returns.
+- R10 · Observe opt-in Codex JSONL event codes while forwarding the original stdout bytes.
