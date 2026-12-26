@@ -207,3 +207,7 @@ Use this checklist for each commit.
 6. Push the commit and leave a clean worktree.
 
 Update this file in the same commit as changes to implementation or validation status.
+
+## Delivery log
+
+- R6 · Use a fresh UDP relay for the second pinned HY2 handshake. Verify local HY2 and TUIC against matching and mismatched pins.

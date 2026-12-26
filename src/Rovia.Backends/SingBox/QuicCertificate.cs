@@ -61,9 +61,28 @@ internal static class QuicCertificate
             return key ?? throw new IOException("Certificate verification failed.");
         }
         catch (System.Security.Authentication.AuthenticationException) when (!receivedCertificate && hash != null &&
-            node.Protocol == ProxyProtocol.Tuic && OpenSslQuicProbe.Executable() is string executable)
+            node.Protocol is ProxyProtocol.Tuic or ProxyProtocol.Hysteria2 && OpenSslQuicProbe.Executable() is string executable)
         {
             // A rejected certificate must never trigger a second trust decision.
+            // A second client uses a different UDP source port. Keep the relay pinned to one peer per handshake.
+            if (masked)
+            {
+                using UdpClient retry = new(new IPEndPoint(IPAddress.Loopback, 0));
+                using UdpClient relayUpstream = new(address.AddressFamily);
+                relayUpstream.Connect(address, node.Port);
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var forward = ForwardAsync(retry, relayUpstream, Encoding.UTF8.GetBytes(node.Credentials.Username), stop.Token);
+                try
+                {
+                    return await OpenSslQuicProbe.CheckAsync(executable, (IPEndPoint)retry.Client.LocalEndPoint!,
+                        node.Tls!.ServerName ?? node.Host, node.Quic.Alpn, hash, ct);
+                }
+                finally
+                {
+                    stop.Cancel();
+                    try { await forward; } catch (OperationCanceledException) { }
+                }
+            }
             return await OpenSslQuicProbe.CheckAsync(executable, remote, node.Tls!.ServerName ?? node.Host,
                 node.Quic.Alpn, hash, ct);
         }
