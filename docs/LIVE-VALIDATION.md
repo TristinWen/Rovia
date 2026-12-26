@@ -1,5 +1,7 @@
 # Windows field validation
 
+See [R15.1 stability results](STABILITY-R15.1.md) for the 30-minute Windows run, paired route memory trials, isolated outage tests and their limits.
+
 ## R15 Windows x64 validation
 
 The earlier measurements below describe earlier builds. R15 used an isolated data directory, a real HY2 route and a real VLESS route. The launcher selected the user's test endpoints for ChatGPT, GitHub and PyPI. Public HTTPS checks alone cannot verify a signed-in model request. The Codex CLI used the existing account through an authorized temporary home. The test removed its temporary login link and kept the existing Windows proxy and user .env in place.
