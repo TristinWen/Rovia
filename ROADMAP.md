@@ -215,3 +215,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R6 · Offer --deny-direct for isolated workload checks. Keep block rules and the shared profile intact.
 - R8 · Observe task TCP paths and process-tree resource use on Windows without retaining addresses.
 - R11 · Add opt-in observation and preference modes with seven-day decay. Recheck fresh routes and keep child outcomes separate from network results.
+- R7 · Preview or explicitly repair narrow Codex overrides with guarded undo.

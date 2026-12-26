@@ -9,6 +9,8 @@ internal static partial class RoviaCli
     private static int Doctor(string[] args, string directory, string operationId)
     {
         string[] input = args.Skip(1).Where(a => a != "--json").ToArray();
+        if (input is ["--fix" or "--restore", "--dry-run" or "--apply"])
+            return RepairDoctor(directory, operationId, input[0] == "--restore", input[1] == "--apply");
         bool explain = input.Contains("--explain");
         var options = input.Where(a => a != "--explain").ToArray();
         if (input.Length - options.Length > 1 || options is not ([] or ["--app", "codex" or "git" or "npm" or "pip" or "nuget"]))
