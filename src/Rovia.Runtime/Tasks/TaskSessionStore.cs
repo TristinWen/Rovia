@@ -93,9 +93,24 @@ public sealed class TaskSessionStore(string dataDirectory)
         {
             using (FileStream file = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 JsonSerializer.Serialize(file, info);
-            File.Move(temporary, path, true);
+            ReplaceMarker(temporary, path);
         }
         finally { File.Delete(temporary); }
+    }
+
+    // Windows may return ACCESS_DENIED during replacement even when the reader shares deletion.
+    // A concurrent status query must not interrupt startup or cancellation of a live client.
+    internal static void ReplaceMarker(string source, string target)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { File.Move(source, target, true); return; }
+            catch (Exception ex) when (OperatingSystem.IsWindows() && attempt < 4 &&
+                ex is UnauthorizedAccessException or IOException && File.Exists(target))
+            {
+                Thread.Sleep(5 << attempt);
+            }
+        }
     }
 
     internal void ClearBackendConfigs(string id)
