@@ -218,3 +218,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R7 · Preview or explicitly repair narrow Codex overrides with guarded undo.
 - R8 · Expose live TCP samples and process-tree resource totals via paths --json.
 - R9 · Snapshot and restore the active profile without overwriting application rules.
+- R14 · Restrict .rovia.yaml to local service aliases and timing limits. Add offline check and explicit workspace selection for preflight and run.

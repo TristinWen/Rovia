@@ -24,6 +24,7 @@ internal static partial class RoviaCli
             if (checkOnly && split >= 0) throw new TaskRouteException("invalid_arguments");
             if (split < 0) split = args.Length;
             string? name = null;
+            bool project = false;
             bool skip = false, active = false, system = false, denyDirect = false;
             List<string> flags = [args[0]];
             for (int i = 1; i < split; i++)
@@ -44,8 +45,9 @@ internal static partial class RoviaCli
                     if (skip) throw new TaskRouteException("invalid_arguments");
                     skip = true;
                 }
-                else if (args[i] == "--workload")
+                else if (args[i] is "--workload" or "--workspace")
                 {
+                    project = args[i] == "--workspace";
                     if (name != null || ++i >= split || args[i].StartsWith("--", StringComparison.Ordinal))
                         throw new TaskRouteException("invalid_arguments");
                     name = args[i];
@@ -59,7 +61,7 @@ internal static partial class RoviaCli
             if ((skip || denyDirect) && name is null || denyDirect && active) throw new TaskRouteException("invalid_arguments");
             if (name is null) return new(launch, null, null, false, active, system);
             WorkloadPlan plan;
-            try { plan = WorkloadPlan.Load(directory, name); }
+            try { plan = project ? ProjectNetwork.Read(name) : WorkloadPlan.Load(directory, name); }
             catch (Exception ex) when (IsDiagnosticConfigFailure(ex) || ex is InvalidDataException)
             { throw new TaskRouteException("invalid_workload"); }
             return new(launch, plan, ResolveWorkload(directory, plan), skip, active, system, denyDirect);

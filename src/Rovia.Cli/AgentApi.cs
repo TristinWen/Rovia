@@ -80,7 +80,7 @@ internal static partial class RoviaCli
     private static object AgentCapabilities() => new
     {
         mcp = new { transport = "stdio", readOnly = true, tools = McpTools.Select(tool => tool.Name).ToArray() },
-        operations = AgentOperations.Concat(["rules", "memory", "doctor", "workloads", "receipts", "preflight", "apps", "guard", "privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
+        operations = AgentOperations.Concat(["rules", "check", "memory", "doctor", "workloads", "receipts", "preflight", "apps", "guard", "privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
         dryRun = new[] { "preflight", "apps", "guard", "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
         wait = new[] { "disconnect" },
         workload = new
