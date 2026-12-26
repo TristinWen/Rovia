@@ -13,6 +13,9 @@ public class RouteMemoryTests
         WorkloadReceipt[] rows = [Row(0, "interrupted"), Row(1, "completed"), Row(0, "child-error"),
             Row(31, "completed"), Row(0, "completed") with { Routes = null }];
         RouteEvidence History(int limit) => Assert.Single(RouteMemory.Summarize(rows, new(1, [new("model", limit)]), "target", now));
+        var wifi = rows.Select(r => r with { Access = "wifi" });
+        Assert.Empty(RouteMemory.Summarize(wifi, new(1, [new("model", 500)]), "target", now, "ethernet"));
+        Assert.Single(RouteMemory.Summarize(wifi, new(1, [new("model", 500)]), "target", now, "wifi"));
         var evidence = History(500);
         Assert.True(evidence.Qualified);
         Assert.Equal(3, evidence.Passed);

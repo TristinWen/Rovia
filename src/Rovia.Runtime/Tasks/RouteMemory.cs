@@ -1,3 +1,5 @@
+using System.Net.NetworkInformation;
+
 namespace Rovia.Runtime.Tasks;
 
 /// <summary>Compare trials for one service set. A child exit is never a network verdict.</summary>
@@ -6,10 +8,30 @@ public sealed record RouteEvidence(string Route, int Samples, int Passed, int In
 
 public static class RouteMemory
 {
-    public static RouteEvidence[] Summarize(IEnumerable<WorkloadReceipt> history, WorkloadPlan plan,
-        string key, DateTimeOffset now)
+    // Only a coarse access class is retained. Never store interface names, SSIDs, MACs or IPs.
+    public static string AccessClass()
     {
-        var rows = history.Where(r => r.TargetKey == key && r.Routes != null && r.RecordedAt <= now &&
+        try
+        {
+            var types = NetworkInterface.GetAllNetworkInterfaces().Where(n =>
+                n.OperationalStatus == OperationalStatus.Up &&
+                n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) &&
+                n.GetIPProperties().GatewayAddresses.Count != 0).Select(n => n.NetworkInterfaceType switch
+                {
+                    NetworkInterfaceType.Wireless80211 => "wifi",
+                    NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet => "ethernet",
+                    _ => "other"
+                }).Distinct().ToArray();
+            return types.Length switch { 0 => "unknown", 1 => types[0], _ => "mixed" };
+        }
+        catch (Exception e) when (e is NetworkInformationException or NotSupportedException or IOException or UnauthorizedAccessException)
+        { return "unknown"; }
+    }
+
+    public static RouteEvidence[] Summarize(IEnumerable<WorkloadReceipt> history, WorkloadPlan plan,
+        string key, DateTimeOffset now, string? access = null)
+    {
+        var rows = history.Where(r => r.TargetKey == key && r.Access == access && r.Routes != null && r.RecordedAt <= now &&
             now - r.RecordedAt <= TimeSpan.FromDays(30)).SelectMany(r => r.Replay(plan, key).Select((trial, i) =>
                 new { Route = r.Routes![i], Trial = trial, Weight = Math.Pow(.5, (now - r.RecordedAt).TotalDays / 7),
                     Outcome = r.Trials[i].Passed ? r.Outcome : "rejected" }));

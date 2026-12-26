@@ -12,6 +12,8 @@ public sealed record WorkloadReceipt(string Id, DateTimeOffset RecordedAt, strin
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Routes { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Access { get; init; }
 
     public WorkloadTrial[] Replay(WorkloadPlan plan, string targetKey)
     {
@@ -51,6 +53,7 @@ public sealed class WorkloadHistory(string directory)
         if (r is null || !Guid.TryParseExact(r.Id, "N", out _) ||
             r.TargetKey is not { Length: 64 } || !r.TargetKey.All(char.IsAsciiHexDigit) ||
             r.Trials is not { Length: <= WorkloadGate.CandidateLimit } ||
+            r.Access is not (null or "wifi" or "ethernet" or "mixed" or "other" or "unknown") ||
             r.Routes is { } routes && (routes.Length != r.Trials.Length || routes.Any(id =>
                 id is not { Length: 30 } || !id.StartsWith("route_", StringComparison.Ordinal) || !id.Skip(6).All(char.IsAsciiHexDigit))) ||
             r.Limits is not { Length: >= 1 and <= 6 } ||
@@ -97,11 +100,12 @@ public sealed class WorkloadHistory(string directory)
         return sample.MaxGapMs is >= 1 and <= 5000 && sample.FirstByteMs + sample.MaxGapMs <= 30001;
     }
 
-    public WorkloadReceipt Record(WorkloadPlan plan, WorkloadGate gate, string outcome, Func<string?, string?>? handle = null)
+    public WorkloadReceipt Record(WorkloadPlan plan, WorkloadGate gate, string outcome, Func<string?, string?>? handle = null, string? access = null)
     {
         WorkloadReceipt entry = new(Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow, gate.TargetKey, outcome,
             plan.Needs.Select(n => new WorkloadLimit(n.FirstByteMs, n.MaxGapMs)).ToArray(), [.. gate.Trials])
         {
+            Access = handle == null ? null : access,
             Routes = handle != null && gate.Sources.Count > 0 && gate.Sources.All(s => s != null)
                 ? gate.Sources.Select(s => handle(s)!).ToArray() : null
         };

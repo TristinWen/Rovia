@@ -10,6 +10,7 @@ internal static partial class RoviaCli
     private static int MemoryCommand(string[] args, string directory, string id)
     {
         var words = args.Skip(1).Where(x => x != "--json").ToArray();
+        string access = RouteMemory.AccessClass();
         RouteEvidence[] evidence = [];
         if (words is ["off" or "observe" or "prefer"])
         {
@@ -27,23 +28,23 @@ internal static partial class RoviaCli
             try
             {
                 evidence = RouteMemory.Summarize(new WorkloadHistory(directory).Read(), plan,
-                    ResolveWorkload(directory, plan).TargetKey, DateTimeOffset.UtcNow);
+                    ResolveWorkload(directory, plan).TargetKey, DateTimeOffset.UtcNow, access);
             }
             catch (TaskRouteException e) { return WriteAgentResult("memory", errorCode: e.Code, operationId: id); }
         }
         else if (words.Length != 0) throw new ArgumentException();
-        return WriteAgentResult("memory", new { mode = MemoryMode(directory), evidence,
+        return WriteAgentResult("memory", new { mode = MemoryMode(directory), access, evidence,
             maxReceipts = WorkloadHistory.Limit, halfLifeDays = 7, authorizesLaunch = false }, operationId: id);
     }
 
     private static ProxyNode[] PreferMeasured(ProxyNode[] nodes, WorkloadRequest request, string directory)
     {
-        if (request.SkipHistory || !request.Launch.Automatic || MemoryMode(directory) != "prefer" ||
+        if (request.Access == null || request.SkipHistory || !request.Launch.Automatic || MemoryMode(directory) != "prefer" ||
             request.Gate == null || nodes.Length < 2) return nodes;
         try
         {
             var scores = RouteMemory.Summarize(new WorkloadHistory(directory).Read(), request.Plan!,
-                request.Gate.TargetKey, DateTimeOffset.UtcNow).Where(x => x.Qualified).ToDictionary(x => x.Route, x => x.Score);
+                request.Gate.TargetKey, DateTimeOffset.UtcNow, request.Access).Where(x => x.Qualified).ToDictionary(x => x.Route, x => x.Score);
             // Reorder measured slots only. Preserve the online shortlist and positions of unmeasured routes.
             var known = nodes.Where(n => scores.ContainsKey(AgentNodeId(n.Id)!)).ToArray();
             var ordered = new Queue<ProxyNode>(known.OrderByDescending(n => scores[AgentNodeId(n.Id)!]));

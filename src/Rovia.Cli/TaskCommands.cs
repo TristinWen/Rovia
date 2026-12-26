@@ -32,6 +32,9 @@ internal static partial class RoviaCli
         try
         {
             request = WorkloadRequest.Parse(args, dataDirectory, checkOnly);
+            if (!request.Launch.DryRun && !request.Active && !request.SkipHistory && request.Gate != null &&
+                request.Standby == null && MemoryMode(dataDirectory) != "off")
+                request = request with { Access = RouteMemory.AccessClass() };
             TaskLaunch launch = request.Launch;
             WorkloadGate? gate = request.Gate;
             startup.CancelAfter(launch.Timeout);

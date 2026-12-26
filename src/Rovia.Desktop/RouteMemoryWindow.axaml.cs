@@ -118,6 +118,12 @@ public partial class RouteMemoryWindow : Window
                 var evidence = result.GetProperty("evidence").Deserialize<RouteEvidence[]>(Json) ?? [];
                 var qualified = evidence.Count(e => e.Qualified);
                 Summary.Text = Pick($"{qualified} / {evidence.Length} routes eligible", $"{qualified} / {evidence.Length} 条线路可参与排序");
+                if (result.TryGetProperty("access", out var access))
+                    Summary.Text += "  ·  " + (access.GetString() switch
+                    {
+                        "wifi" => "Wi-Fi", "ethernet" => Pick("Ethernet", "以太网"), "mixed" => Pick("Mixed", "混合网络"),
+                        "other" => Pick("Other", "其他网络"), _ => Pick("Unknown", "网络未知")
+                    });
                 Rows.ItemsSource = evidence.Select(e => new Item(e.Route[6..16], e.Route, $"{e.Passed} / {e.Samples}",
                     e.P95FirstByteMs?.ToString() ?? "—", e.MaxGapMs?.ToString() ?? "—", e.Interrupted, e.Score.ToString("0.000"),
                     e.Qualified ? Pick("Eligible", "样本充足") : Pick("Limited", "样本不足"),

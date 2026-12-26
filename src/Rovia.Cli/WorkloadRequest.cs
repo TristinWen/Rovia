@@ -17,7 +17,7 @@ internal static partial class RoviaCli
 
     /// <summary>Only consume flags before the separator. Check-only mode never accepts a child.</summary>
     private sealed record WorkloadRequest(TaskLaunch Launch, WorkloadPlan? Plan, WorkloadGate? Gate, bool SkipHistory = false, bool Active = false, bool SystemProxy = false, bool DenyDirect = false,
-        string? Policy = null, int? DurationMs = null, bool AcceptSystemConflict = false, string? Standby = null, bool CodexEvents = false)
+        string? Policy = null, int? DurationMs = null, bool AcceptSystemConflict = false, string? Standby = null, bool CodexEvents = false, string? Access = null)
     {
         public static WorkloadRequest Parse(string[] args, string directory, bool checkOnly)
         {
