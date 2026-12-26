@@ -27,6 +27,15 @@ public sealed class FallbackCandidateSelectorTests
         Assert.Equal(["primary", "grpc"], result.Select(node => node.Id));
     }
 
+    [Fact]
+    public void StableStartupPrefersAnEligibleRouteWithoutReintroducingAnOfflineOne()
+    {
+        ProxyNode[] ranked = [Node("a"), Node("b"), Node("c")];
+        Assert.Equal(["c", "a", "b"], FallbackCandidateSelector.ForStableStartup(ranked, "c").Select(n => n.Id));
+        Assert.Equal(ranked, FallbackCandidateSelector.ForStableStartup(ranked, "missing"));
+        Assert.Same(ranked, FallbackCandidateSelector.ForStableStartup(ranked, null));
+    }
+
     private static ProxyNode Node(string id, string? group = null) => new()
     {
         Id       = id,

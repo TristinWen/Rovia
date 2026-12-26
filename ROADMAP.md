@@ -284,3 +284,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3 · Open in the notification area and attach to a running host without reconnecting. Support explicit stable automatic startup and combined TUN and system proxy mode.
 - R15.3 · Read the supported VLESS and pinned HY2 database rows without writing to the original database. Pass links through stdin and verify protected storage and active rule counts before activation.
 - R15.3 · Opt in to adopting a matching numeric loopback endpoint after transport verification. Preserve the original behavior for other ports, PAC settings and regular sessions.
+- R15.3 · Try the selected healthy node first and retain the order of remaining candidates. Leave automatic verification and fallback in place when the preferred node is absent or offline.

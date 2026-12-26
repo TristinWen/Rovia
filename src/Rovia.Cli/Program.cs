@@ -298,6 +298,8 @@ internal static partial class RoviaCli
                 .Where(route => route.Health.State != NodeHealthState.Offline)
                 .Select(route => route.Node)
                 .ToArray();
+            if (StableMode)
+                candidates = FallbackCandidateSelector.ForStableStartup(candidates, Environment.GetEnvironmentVariable("ROVIA_START_NODE"));
         }
         else
         {
@@ -779,6 +781,7 @@ internal static partial class RoviaCli
           ROVIA_ADOPT_LISTENER  Disable a retired identical loopback proxy on disconnect (1)
           ROVIA_DATA_DIR     Local state directory
           ROVIA_SING_BOX     sing-box executable path
+          ROVIA_START_NODE   Preferred saved ID for eligible stable startup routes
           ROVIA_LISTEN_PORT  Local mixed proxy port (default: 2080)
         """);
 }
