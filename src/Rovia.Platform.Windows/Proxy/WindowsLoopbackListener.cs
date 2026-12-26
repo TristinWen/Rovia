@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -39,22 +40,51 @@ public static class WindowsLoopbackListener
 
     private static int? ReadOwner(int port)
     {
-        byte[]? ipv4 = ReadTable(AddressFamily.InterNetwork);
+        using var ipv4 = ReadTable(AddressFamily.InterNetwork);
         if (ipv4 is null) return null;
-        byte[]? ipv6 = Socket.OSSupportsIPv6 ? ReadTable(AddressFamily.InterNetworkV6) : new byte[4];
-        return ipv6 is null ? null : FindOwner(port, ipv4, ipv6);
+        using var ipv6 = Socket.OSSupportsIPv6 ? ReadTable(AddressFamily.InterNetworkV6) : null;
+        if (Socket.OSSupportsIPv6 && ipv6 is null) return null;
+        return FindOwner(port, ipv4.Data, ipv6 is null ? [0, 0, 0, 0] : ipv6.Data);
     }
 
-    internal static byte[]? ReadTable(AddressFamily family, int tableClass = OwnerPidListener)
+    internal sealed class TcpTable(byte[] buffer, int length) : IDisposable
+    {
+        private byte[]? _buffer = buffer;
+        public ReadOnlySpan<byte> Data =>
+            (_buffer ?? throw new ObjectDisposedException(nameof(TcpTable))).AsSpan(0, length);
+
+        public void Dispose()
+        {
+            var bytes = Interlocked.Exchange(ref _buffer, null);
+            if (bytes != null) ArrayPool<byte>.Shared.Return(bytes, clearArray: true);
+        }
+    }
+
+    internal static TcpTable? ReadTable(AddressFamily family, int tableClass = OwnerPidListener)
     {
         // Allow for listeners arriving between the size hint and the next snapshot.
-        int size = 4096;
+        int size = tableClass == OwnerPidListener ? 4096 : 16384;
         for (int attempt = 0; attempt < 3 && size is >= 4 and <= 16 * 1024 * 1024; attempt++)
         {
-            byte[] buffer = new byte[size];
-            uint status = GetExtendedTcpTable(buffer, ref size, false, family, tableClass, 0);
-            if (status == 0) return buffer;
-            if (status != InsufficientBuffer) break;
+            byte[]? buffer = ArrayPool<byte>.Shared.Rent(size);
+            try
+            {
+                int capacity = size;
+                uint status = GetExtendedTcpTable(buffer, ref size, false, family, tableClass, 0);
+                if (status == 0)
+                {
+                    // Never expose the unused tail of a larger rented buffer.
+                    if (size < 4 || size > capacity) return null;
+                    var table = new TcpTable(buffer, size);
+                    buffer = null;
+                    return table;
+                }
+                if (status != InsufficientBuffer) break;
+            }
+            finally
+            {
+                if (buffer != null) ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            }
         }
         return null;
     }

@@ -83,10 +83,11 @@ public static class WindowsTaskPath
         {
             if (route.Child.StartedUtcTicks <= 0 || StartTime(route.Child.Id, out _, out _) != route.Child.StartedUtcTicks) return null;
             var tree = ReadTree(route.Child);
-            var ipv4 = WindowsLoopbackListener.ReadTable(AddressFamily.InterNetwork, ConnectionsByPid);
-            var ipv6 = Socket.OSSupportsIPv6
-                ? WindowsLoopbackListener.ReadTable(AddressFamily.InterNetworkV6, ConnectionsByPid) : new byte[4];
-            if (ipv4 is null || ipv6 is null) return null;
+            using var ipv4 = WindowsLoopbackListener.ReadTable(AddressFamily.InterNetwork, ConnectionsByPid);
+            if (ipv4 is null) return null;
+            using var ipv6 = Socket.OSSupportsIPv6
+                ? WindowsLoopbackListener.ReadTable(AddressFamily.InterNetworkV6, ConnectionsByPid) : null;
+            if (Socket.OSSupportsIPv6 && ipv6 is null) return null;
             long bytes = 0, cpu = 0;
             HashSet<int> live = [];
             foreach (var identity in tree)
@@ -99,7 +100,8 @@ public static class WindowsTaskPath
                 cpu += usedCpu;
             }
             if (!live.Contains(route.Child.Id)) return null;
-            return Classify(route.Port, live, ipv4, ipv6) with { WorkingSetBytes = bytes, CpuMs = cpu };
+            return Classify(route.Port, live, ipv4.Data, ipv6 is null ? [0, 0, 0, 0] : ipv6.Data)
+                with { WorkingSetBytes = bytes, CpuMs = cpu };
         }
         catch (Exception ex) when (ex is Win32Exception or ArgumentException or InvalidOperationException or
             UnauthorizedAccessException or NotSupportedException or IOException or DllNotFoundException or
@@ -156,7 +158,7 @@ public static class WindowsTaskPath
         return tree;
     }
 
-    internal static TaskPathSample Classify(int port, HashSet<int> live, byte[] v4, byte[] v6)
+    internal static TaskPathSample Classify(int port, HashSet<int> live, ReadOnlySpan<byte> v4, ReadOnlySpan<byte> v6)
     {
         bool expected = false, other = false, remote = false;
         void Scan(ReadOnlySpan<byte> table, bool ipv6)

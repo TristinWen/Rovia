@@ -20,8 +20,8 @@ public static class WindowsTaskPathGuard
             using var owner = Process.GetProcessById(expected.ProcessId.Value);
             if (owner.StartTime.ToUniversalTime().Ticks != expected.ProcessStartedUtcTicks) return false;
             // One IPv4 connection-table read, without enumerating the process tree or sending data.
-            var table = WindowsLoopbackListener.ReadTable(AddressFamily.InterNetwork, 4);
-            return table != null && Owns(table, expected.LocalEndpoint.Port, sourcePort, owner.Id) && !owner.HasExited;
+            using var table = WindowsLoopbackListener.ReadTable(AddressFamily.InterNetwork, 4);
+            return table != null && Owns(table.Data, expected.LocalEndpoint.Port, sourcePort, owner.Id) && !owner.HasExited;
         }
         catch (Exception ex) when (ex is Win32Exception or ArgumentException or InvalidOperationException or
             UnauthorizedAccessException or NotSupportedException or IOException or DllNotFoundException or

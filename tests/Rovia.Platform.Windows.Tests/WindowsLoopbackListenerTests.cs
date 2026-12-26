@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
@@ -8,6 +9,19 @@ namespace Rovia.Platform.Windows.Tests;
 
 public sealed class WindowsLoopbackListenerTests
 {
+    [Fact]
+    public void OnlyTheCurrentTableLengthIsReadableUntilDisposal()
+    {
+        var bytes = ArrayPool<byte>.Shared.Rent(128);
+        var rows = Listeners(("127.0.0.1", 123));
+        rows.CopyTo(bytes, 0);
+        // The last PID byte is present in the backing store but outside this snapshot.
+        using var table = new WindowsLoopbackListener.TcpTable(bytes, rows.Length - 1);
+        Assert.Null(WindowsLoopbackListener.FindOwner(Port, table.Data, new byte[4]));
+        table.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => table.Data.Length);
+    }
+
     [Fact]
     public void ReportsTheListeningProcessAndRejectsAClosedPort()
     {
