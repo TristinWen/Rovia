@@ -6,6 +6,9 @@ using Rovia.Runtime.Runtime;
 
 internal static partial class RoviaCli
 {
+    private static int ConfiguredListenerPort =>
+        int.TryParse(Environment.GetEnvironmentVariable("ROVIA_LISTEN_PORT"), out int port) ? port : 2080;
+
     private static int Doctor(string[] args, string directory, string operationId)
     {
         string[] input = args.Skip(1).Where(a => a != "--json").ToArray();
@@ -112,8 +115,14 @@ internal static partial class RoviaCli
             }
             else
             {
+                int port = ConfiguredListenerPort;
+                if (port is < 1 or > 65535)
+                {
+                    checks.Add(new("rovia", "unknown", "unreadable"));
+                    return;
+                }
                 bool occupied = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
-                    .Any(l => l.Port == 2080 && (l.Address.Equals(IPAddress.Loopback) || l.Address.Equals(IPAddress.Any)));
+                    .Any(l => l.Port == port && (l.Address.Equals(IPAddress.Loopback) || l.Address.Equals(IPAddress.Any)));
                 checks.Add(occupied ? new("rovia", "review", "port-occupied") : new("rovia", "info", "off"));
             }
         }

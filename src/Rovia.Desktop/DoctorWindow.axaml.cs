@@ -172,7 +172,7 @@ internal sealed record DoctorRow(string Source, string Level, string Detail, IBr
             "custom-system" => Pick("Custom Windows proxy configuration.", "系统使用了自定义代理配置。"),
             "local-listener" => Pick("A local listener was observed.", "已发现本地监听器。"),
             "no-listener" => Pick("Unable to confirm a local listener.", "无法确认本地监听器。"),
-            "port-occupied" => Pick("Default port 2080 is occupied.", "默认端口 2080 已占用。"),
+            "port-occupied" => Pick("The configured proxy port is occupied.", "已配置的代理端口被占用。"),
             "owner-mismatch" => Pick("Check the backend process and listener owner.", "请检查后端进程与监听器归属。"),
             "tun-active" => Pick("Backend reports TUN mode.", "后端处于 TUN 模式。"),
             "multiple-tunnels" => Pick("Several possible tunnels. Check route priorities.", "检测到多个疑似隧道，请检查路由优先级。"),

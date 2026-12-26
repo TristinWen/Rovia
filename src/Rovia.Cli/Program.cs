@@ -691,7 +691,7 @@ internal static partial class RoviaCli
         {
             ExecutablePath   = singBoxPath ?? Environment.GetEnvironmentVariable("ROVIA_SING_BOX") ?? "sing-box",
             WorkingDirectory = Path.Combine(dataDirectory, "runtime"),
-            ListenPort       = int.TryParse(Environment.GetEnvironmentVariable("ROVIA_LISTEN_PORT"), out int port) ? port : 2080,
+            ListenPort       = ConfiguredListenerPort,
             Mode             = TunModeRequested
                 ? SingBoxConnectionMode.Tun : SingBoxConnectionMode.SystemProxy,
             RoutingRules     = new ApplicationRouteStore(dataDirectory).Merge(routing.Rules.Where(r => r.Enabled).ToArray()),
@@ -706,7 +706,7 @@ internal static partial class RoviaCli
     {
         ExecutablePath   = Environment.GetEnvironmentVariable("ROVIA_XRAY") ?? "xray",
         WorkingDirectory = Path.Combine(dataDirectory, "runtime"),
-        ListenPort       = int.TryParse(Environment.GetEnvironmentVariable("ROVIA_LISTEN_PORT"), out int port) ? port : 2080,
+        ListenPort       = ConfiguredListenerPort,
         LogLevel         = Environment.GetEnvironmentVariable("ROVIA_LOG_LEVEL") ?? "warning"
     };
 

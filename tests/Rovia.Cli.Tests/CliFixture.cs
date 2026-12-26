@@ -10,6 +10,7 @@ internal sealed class CliFixture : IDisposable
     public const string Secret = "CANARY_PRIVATE_METADATA";
     public const string RawId = "a34d8e1a325b4245907d8b8b89ea0430";
     public string TrafficMode { get; init; } = "system-proxy";
+    public int? ListenPort { get; init; }
     public string DirectoryPath { get; } = Directory.CreateDirectory(
         Path.Combine(AppContext.BaseDirectory, "cli-fixtures", Guid.NewGuid().ToString("N"))).FullName;
 
@@ -51,6 +52,7 @@ internal sealed class CliFixture : IDisposable
         start.Environment["ROVIA_DATA_DIR"] = DirectoryPath;
         start.Environment["CODEX_HOME"] = DirectoryPath;
         start.Environment["ROVIA_MODE"] = TrafficMode;
+        start.Environment["ROVIA_LISTEN_PORT"] = ListenPort?.ToString(System.Globalization.CultureInfo.InvariantCulture);
         start.Environment["LANG"] = "de_DE.UTF-8";
         return Process.Start(start)!;
     }
