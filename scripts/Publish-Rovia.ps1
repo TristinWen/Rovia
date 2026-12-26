@@ -39,7 +39,10 @@ function Test-RoviaCli([string]$Cli) {
 
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $output = [IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)).FullName
-$name = 'Rovia-win-x64-R15.zip'
+$props = [xml](Get-Content -LiteralPath (Join-Path $repository 'Directory.Build.props') -Raw)
+$version = [version]$props.Project.PropertyGroup.VersionPrefix
+$release = if ($version.Build -eq 0) { "R$($version.ToString(2))" } else { "R$version" }
+$name = "Rovia-win-x64-$release.zip"
 $destination = Join-Path $output $name
 if ((Test-Path -LiteralPath $destination) -or (Test-Path -LiteralPath "$destination.sha256")) {
     throw 'Release already exists. Choose a new output folder.'
@@ -91,7 +94,7 @@ try {
 
     $notice = if ($AllowUnsigned) { '本包未进行代码签名。' } else { '已对 Rovia 应用程序进行代码签名。' }
     $guide = @"
-Rovia R15 · Windows x64
+Rovia $release · Windows x64
 $notice 请从可信来源获取并验证文件。
 
 完整解压 Rovia 文件夹，再运行 Rovia.Desktop.exe。
@@ -149,6 +152,10 @@ $notice 请从可信来源获取并验证文件。
     $secondary = Test-RoviaCli (Join-Path $checked 'runtime\rovia.exe')
     if ($primary.ProductVersion -ne $secondary.ProductVersion -or $primary.ProtocolVersion -ne $secondary.ProtocolVersion) {
         throw 'Packaged CLI versions differ.'
+    }
+    $desktop = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $checked 'Rovia.Desktop.dll'))
+    if ($desktop.Version.ToString(3) -ne $version.ToString() -or $primary.ProductVersion -ne $desktop.Version.ToString()) {
+        throw 'The archive label and the desktop and CLI versions must agree.'
     }
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText("$archive.sha256", "$hash  $name" + [Environment]::NewLine, [Text.Encoding]::ASCII)
