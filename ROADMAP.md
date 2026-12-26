@@ -264,3 +264,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.1 · Respect cancellation when the child exits in the same poll without masking route or cleanup errors.
 - R15.1 · Ignore stale results when a long pause occurs inside a standby probe and recheck immediately.
 - R15.1 · Set the R15.1 release version in one place and derive the archive and quick start labels. Check the desktop and both CLI versions before writing the package and SHA-256 file.
+- R15.1 · Finish certificate verification before allowing up to eight slow native closes to drain asynchronously. Wait up to 400 ms for normal shutdown and apply backpressure when the drain limit is reached.

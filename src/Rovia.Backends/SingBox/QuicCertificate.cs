@@ -13,6 +13,8 @@ namespace Rovia.Backends.SingBox;
 // before handing its public key to the transport, without sending client credentials.
 internal static class QuicCertificate
 {
+    private static readonly ProbeShutdown Shutdown = new(8, TimeSpan.FromMilliseconds(400));
+
     internal static async Task<string?> ResolveAsync(ProxyNode node, CancellationToken token, bool probe = false)
     {
         if (node.Quic is null) return null;
@@ -39,7 +41,7 @@ internal static class QuicCertificate
         bool receivedCertificate = false;
         try
         {
-            await using var session = await QuicConnection.ConnectAsync(new QuicClientConnectionOptions
+            var session = await QuicConnection.ConnectAsync(new QuicClientConnectionOptions
             {
                 RemoteEndPoint = remote, DefaultCloseErrorCode = 0, DefaultStreamErrorCode = 0,
                 ClientAuthenticationOptions = new()
@@ -58,6 +60,8 @@ internal static class QuicCertificate
                     }
                 }
             }, ct);
+            await Shutdown.CloseAsync(session);
+            ct.ThrowIfCancellationRequested();
             return key ?? throw new IOException("Certificate verification failed.");
         }
         catch (System.Security.Authentication.AuthenticationException) when (!receivedCertificate && hash != null &&
