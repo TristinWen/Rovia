@@ -13,6 +13,9 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
     Func<Uri, CancellationToken, Task<bool>> verify, Action clearConfigs, Action<string> report) : IProxyBackend
 {
     private static readonly BackendStatus Stopped = new(false, null, null, null);
+    // A failed check may already have consumed its entire timeout. Confirm it
+    // promptly, without increasing background traffic on healthy routes.
+    private const int ConfirmMissMs = 2_000;
     private const int VerificationBudgetMs = 12_000;
     // The runner polls every 250 ms. A gap longer than the probe budget may be a
     // suspended process or machine, but does not prove a system resume.
@@ -218,7 +221,8 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
         _health = null;
         _probe!.Dispose();
         _probe = null;
-        _next = TickCount() + (long)ProbeInterval.TotalMilliseconds;
+        long interval = (long)ProbeInterval.TotalMilliseconds;
+        _next = TickCount() + (healthy ? interval : Math.Min(ConfirmMissMs, interval));
         _misses = healthy ? 0 : _misses + 1;
         return _misses >= 2;
     }

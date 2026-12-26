@@ -160,6 +160,41 @@ public sealed class StandbyBackendTests
         Assert.Equal(6, f.Verifications);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FirstMissGetsOnePromptRecheckAndHealthyCadenceResumes(bool recovered)
+    {
+        await using var f = new Fixture(30_000);
+        await f.Backend.StartAsync(f.Primary);
+        f.Backend.Arm();
+        f.Check = (_, _) => Task.FromResult(false);
+        for (int i = 0; i < 120; i++)
+        {
+            f.Ticks += 250;
+            Assert.Equal(f.Primary.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        }
+        Assert.Equal(2, f.Verifications);
+        f.Check = (port, _) => Task.FromResult(recovered || port == f.Second.Port);
+        f.Ticks += 1_999;
+        Assert.Equal(f.Primary.Id, (await f.Backend.GetStatusAsync()).NodeId);
+        Assert.Equal(2, f.Verifications);
+        f.Ticks++;
+        var active = recovered ? f.Primary.Id : f.Backup.Id;
+        Assert.Equal(active, (await f.Backend.GetStatusAsync()).NodeId);
+        int checks = recovered ? 3 : 4;
+        Assert.Equal(checks, f.Verifications);
+        for (int i = 0; i < 119; i++)
+        {
+            f.Ticks += 250;
+            Assert.Equal(active, (await f.Backend.GetStatusAsync()).NodeId);
+        }
+        Assert.Equal(checks, f.Verifications);
+        f.Ticks += 250;
+        Assert.Equal(active, (await f.Backend.GetStatusAsync()).NodeId);
+        Assert.Equal(checks + 1, f.Verifications);
+    }
+
     [Fact]
     public async Task MissBeforeLongPollingGapDoesNotCombineWithTemporaryOutageAfterward()
     {
