@@ -10,17 +10,21 @@ internal sealed class StandbyHeartbeat : IDisposable
     private readonly Uri _proxy;
     private readonly HttpClient _client;
     private readonly MultiTargetEgressVerifier _confirm;
-    private static readonly Uri Health = new("https://www.google.com/generate_204");
+    private Uri _target = new("https://www.google.com/generate_204");
 
     public StandbyHeartbeat(Uri proxy, Func<int, bool>? verifyPeer)
+        : this(proxy, () => DiagnosticHttp.ThroughProxy(proxy, verifyPeer: verifyPeer)) { }
+
+    internal StandbyHeartbeat(Uri proxy, Func<HttpMessageHandler> create)
     {
         _proxy = proxy;
-        var handler = DiagnosticHttp.ThroughProxy(proxy, verifyPeer: verifyPeer);
-        handler.PooledConnectionLifetime = TimeSpan.FromMinutes(2);
+        var handler = create();
+        if (handler is SocketsHttpHandler sockets)
+            sockets.PooledConnectionLifetime = TimeSpan.FromMinutes(2);
         _client = new(handler) { Timeout = TimeSpan.FromMilliseconds(1500) };
         // Never trust a single endpoint or a stale pooled HTTP connection.
         _confirm = new(new HttpEgressProbe(TimeSpan.FromMilliseconds(2200),
-            uri => DiagnosticHttp.ThroughProxy(uri, verifyPeer: verifyPeer)), maximumAttempts: 1);
+            _ => create()), maximumAttempts: 1);
     }
 
     public async Task<bool> ReachableAsync(bool confirm, CancellationToken token)
@@ -30,9 +34,14 @@ internal sealed class StandbyHeartbeat : IDisposable
             if (confirm)
             {
                 var result = await _confirm.VerifyFirstSuccessAsync(_proxy, token);
-                return result.Results.Any(x => x.StatusCode.HasValue);
+                // A provider may be unavailable on this particular route. Avoid
+                // escalating to all endpoints on every tick for the same provider.
+                var responding = result.FastestSuccess ?? result.Results.FirstOrDefault(x => x.StatusCode.HasValue);
+                if (responding == null) return false;
+                _target = responding.Target;
+                return true;
             }
-            using HttpRequestMessage request = new(HttpMethod.Head, Health);
+            using HttpRequestMessage request = new(HttpMethod.Head, _target);
             using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             return true;
         }

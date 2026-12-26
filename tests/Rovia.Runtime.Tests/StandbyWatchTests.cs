@@ -6,6 +6,31 @@ namespace Rovia.Runtime.Tests;
 
 public class StandbyWatchTests
 {
+    private sealed class SelectiveHandler(Action<Uri> record) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var target = request.RequestUri!;
+            if (request.Method == HttpMethod.Head) record(target);
+            if (target.Host != "cp.cloudflare.com") throw new HttpRequestException();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        }
+    }
+
+    [Fact]
+    public async Task SubsequentHeartbeatUsesRespondingEndpointInThisSessionOnly()
+    {
+        List<Uri> heads = [];
+        StandbyHeartbeat Create() => new(new Uri("http://127.0.0.1:2080"), () => new SelectiveHandler(heads.Add));
+        using var pulse = Create();
+        Assert.False(await pulse.ReachableAsync(false, default));
+        Assert.True(await pulse.ReachableAsync(true, default));
+        Assert.True(await pulse.ReachableAsync(false, default));
+        using var other = Create();
+        Assert.False(await other.ReachableAsync(false, default));
+        Assert.Equal(new[] { "www.google.com", "cp.cloudflare.com", "www.google.com" }, heads.Select(x => x.Host));
+    }
+
     [Fact]
     public async Task ARejectedLoopbackOwnerReceivesNoRequestBytes()
     {
