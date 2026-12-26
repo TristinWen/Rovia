@@ -91,8 +91,11 @@ public static class Labels
     public static string Modes => Pick("Traffic mode", "流量模式");
     public static string Proxy => Pick("System proxy", "系统代理");
     public static string Tun => Pick("TUN · Admin", "TUN · 管理员");
+    public static string TunProxy => Pick("TUN + proxy", "TUN + 系统代理");
     public static string ProxyHint => Pick("Only apps that use the system proxy are covered.", "仅接管遵循系统代理设置的应用。");
     public static string TunHint => Pick("TUN requires administrator privileges. Verify coverage after connecting.", "TUN 需要管理员权限，连接后请检查实际覆盖范围。");
+    public static string TunProxyHint => Pick("Enables both TUN and Windows proxy. Requires administrator privileges.",
+        "同时启用 TUN 和 Windows 系统代理，需要管理员权限。");
     public static string Probe => Pick("Test latency", "测试延迟");
     public static string Speed => Pick("Speed test", "速度测试");
     public static string Diagnose => Pick("Diagnose", "网络诊断");

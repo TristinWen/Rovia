@@ -42,20 +42,8 @@ public partial class MainWindow
                 if (WindowState != WindowState.Minimized || !IsVisible || TrayToggle.IsChecked != true) return;
                 try
                 {
-                    if (tray == null)
-                    {
-                        trayStatus = new NativeMenuItem { IsEnabled = false };
-                        var show = new NativeMenuItem(Pick("Show Rovia", "显示 Rovia"));
-                        var exit = new NativeMenuItem(Pick("Exit UI (keep connection)", "退出界面（保留连接）"));
-                        show.Click += (_, _) => RestoreWindow();
-                        exit.Click += (_, _) => Close();
-                        tray = new TrayIcon { Icon = Icon, Menu = new NativeMenu { Items = { trayStatus, show, exit } } };
-                        tray.Clicked += (_, _) => RestoreWindow();
-                    }
-                    UpdateTray();
-                    tray.IsVisible = true;
+                    ShowTray();
                     Hide();
-                    _timer.Interval = TimeSpan.FromSeconds(3);
                 }
                 catch (Exception ex) { RestoreWindow(); Notify(Explain(ex), true); }
             });
@@ -63,8 +51,36 @@ public partial class MainWindow
         Closed += (_, _) => { tray?.Dispose(); tray = null; };
     }
 
-    private void RestoreWindow()
+    private void ShowTray()
     {
+        if (tray == null)
+        {
+            trayStatus = new NativeMenuItem { IsEnabled = false };
+            var show = new NativeMenuItem(Pick("Show Rovia", "显示 Rovia"));
+            var exit = new NativeMenuItem(Pick("Exit UI (keep connection)", "退出界面（保留连接）"));
+            show.Click += (_, _) => RestoreWindow();
+            exit.Click += (_, _) => Close();
+            tray = new TrayIcon { Icon = Icon, Menu = new NativeMenu { Items = { trayStatus, show, exit } } };
+            tray.Clicked += (_, _) => RestoreWindow();
+        }
+        UpdateTray();
+        tray.IsVisible = true;
+        _timer.Interval = TimeSpan.FromSeconds(3);
+    }
+
+    internal Task StartInTrayAsync()
+    {
+        if (!IsVisible)
+        {
+            try { ShowTray(); }
+            catch (Exception ex) { RestoreWindow(); Notify(Explain(ex), true); }
+        }
+        return InitializeSessionAsync();
+    }
+
+    internal void RestoreWindow()
+    {
+        if (_closed.IsCancellationRequested) return;
         _timer.Interval = TimeSpan.FromSeconds(1);
         if (!IsVisible) Show();
         WindowState = restoreState;

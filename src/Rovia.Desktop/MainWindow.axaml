@@ -101,6 +101,7 @@
         <CheckBox Grid.Column="2" x:Name="StableToggle" Content="{x:Static local:Labels.Stable}" ToolTip.Tip="{x:Static local:Labels.StableTip}"/>
         <ComboBox Grid.Column="3" x:Name="ModeComboBox" SelectedIndex="0" MinWidth="146" AutomationProperties.Name="{x:Static local:Labels.Modes}">
           <ComboBoxItem Content="{x:Static local:Labels.Proxy}" Tag="system-proxy"/><ComboBoxItem Content="{x:Static local:Labels.Tun}" Tag="tun"/>
+          <ComboBoxItem Content="{x:Static local:Labels.TunProxy}" Tag="tun-proxy"/>
         </ComboBox>
       </Grid>
       <Border Grid.Row="1" Classes="panel" ClipToBounds="True" BorderBrush="#264965">

@@ -16,34 +16,41 @@ public partial class MainWindow : Window
 {
     private readonly RouteLibrary _library;
     private readonly DesktopRuntime _runtime;
+    private readonly DesktopLaunch _launch;
+    private readonly Func<string?, string, string, CancellationToken, bool, Task> _connect;
     private readonly string _directory;
     private readonly CancellationTokenSource _closed = new();
     private readonly ObservableCollection<LogEntry> _events = [];
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private RouteItem[] _routes = [];
     private RuntimeState? _state;
-    private bool _stopping;
+    private bool _stopping, _initialized;
     private bool _unknown, _transition, _measuring, _editing, _probing, _command, _polling;
     private long _cursor, _generation;
     private string _logLevel = "info";
     private DateTime _nodesUpdated;
     private bool Running => _state is { IsRunning: true };
     private RouteItem? Selected => NodeList.SelectedItem as RouteItem;
-    private bool Tun => ModeComboBox.SelectedIndex == 1;
+    private string Mode => (ModeComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "system-proxy";
+    private string ModeHint => Mode switch { "tun" => TunHint, "tun-proxy" => TunProxyHint, _ => ProxyHint };
 
     public MainWindow() : this(DesktopRuntime.DataDirectory) { }
 
-    internal MainWindow(string directory, string? pipe = null)
+    internal MainWindow(string directory, string? pipe = null, DesktopLaunch? launch = null,
+        Func<string?, string, string, CancellationToken, bool, Task>? connect = null)
     {
         _directory = directory;
         _library = new(directory);
         _runtime = new(directory, pipe);
+        _launch = launch ?? new();
+        _connect = connect ?? _runtime.ConnectAsync;
         InitializeComponent();
+        SelectMode(_launch.Mode);
         SetupTray();
         LogList.ItemsSource = _events;
         ModeComboBox.SelectionChanged += (_, _) =>
         {
-            if (!Running) SetMessage(Tun ? TunHint : ProxyHint);
+            if (!Running) SetMessage(ModeHint);
             RenderStatus();
         };
         KeyDown += (_, args) =>
@@ -59,22 +66,44 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) => { _timer.Stop(); _closed.Cancel(); };
         // Avalonia fires Opened again when a tray click shows the hidden window.
-        Opened += FirstOpen;
-        async void FirstOpen(object? sender, EventArgs args)
-        {
-            Opened -= FirstOpen;
-            LoadSettings();
-            LogLevelComboBox.SelectionChanged += LogLevelChanged;
-            await RefreshAsync(reload: true);
-            if (!_closed.IsCancellationRequested)
-                _timer.Start();
-        }
+        Opened += async (_, _) => await InitializeSessionAsync();
         _timer.Tick += async (_, _) =>
         {
             if (WindowState != WindowState.Minimized || tray?.IsVisible == true)
                 await RefreshAsync();
         };
         RenderStatus();
+    }
+
+    private void SelectMode(string? mode)
+    {
+        if (ModeComboBox.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag as string == mode) is { } option)
+            ModeComboBox.SelectedItem = option;
+    }
+
+    internal async Task InitializeSessionAsync()
+    {
+        if (_initialized || _closed.IsCancellationRequested) return;
+        _initialized = true;
+        LoadSettings();
+        LogLevelComboBox.SelectionChanged += LogLevelChanged;
+        await RefreshAsync(reload: true);
+        if (_closed.IsCancellationRequested) return;
+        _timer.Start();
+        // Startup only connects a confirmed idle session. Never toggle an existing
+        // connection, override manual input, or convert a missing selection to auto.
+        if (!_launch.Connect || Running || _unknown || _generation != 0 || _editing || _transition ||
+            Mode != _launch.Mode || Selected != null || !string.IsNullOrWhiteSpace(SearchBox.Text)) return;
+        RouteItem? route = _routes.FirstOrDefault(item => _launch.Matches(item.Id));
+        if (_routes.Length == 0 || _launch.NodeId != null && route == null)
+        {
+            Notify(Pick("Startup route unavailable. Check the saved routes.", "无法使用启动线路，请检查已保存的节点。"), true);
+            return;
+        }
+        Filter(route?.Id);
+        if (Selected?.Id != route?.Id) return;
+        StableToggle.IsChecked = _launch.Stable;
+        await ChangeConnectionAsync();
     }
 
     private async Task RefreshAsync(bool reload = false)
@@ -85,7 +114,7 @@ public partial class MainWindow : Window
         long generation = _generation;
         try
         {
-            if (IsVisible && !_editing && (reload || NodeTimestamp() != _nodesUpdated))
+            if (!_editing && (reload || IsVisible && NodeTimestamp() != _nodesUpdated))
                 await ReloadAsync();
             RuntimeState? state = await _runtime.StatusAsync(_closed.Token);
             if (generation != _generation)
@@ -132,14 +161,12 @@ public partial class MainWindow : Window
             _cursor = 0;
         _state = state;
         _unknown = false;
-        if (Running && state?.TrafficMode is "tun" or "system-proxy")
-            ModeComboBox.SelectedIndex = state.TrafficMode == "tun" ? 1 : 0;
+        if (Running) SelectMode(state!.TrafficMode);
         if (changed)
         {
             string message = Running ? $"{Online} · {state!.NodeName}" : Offline;
             Notify(message);
-            if (Running && state?.TrafficMode is "tun" or "system-proxy")
-                SetMessage(Tun ? TunHint : ProxyHint);
+            if (Running) SetMessage(ModeHint);
             if (state?.LastMessage is { Length: > 0 } detail && detail != "Disconnected cleanly.")
             {
                 AddEvent(Running ? "INFO" : "WARN", detail);
@@ -176,7 +203,7 @@ public partial class MainWindow : Window
         bool locked = online || _transition || _unknown;
         RouteItem? selected = Selected;
         bool choosing = !empty && selected is null && !string.IsNullOrWhiteSpace(SearchBox.Text);
-        string modeHint = Tun ? TunHint : ProxyHint;
+        string modeHint = ModeHint;
         ToolTip.SetTip(ModeComboBox, modeHint);
         var status = ConnectionLabel(_transition, _stopping, _unknown, online, _state?.Switching == true);
         StatusText.Text = status.Text;
@@ -210,7 +237,7 @@ public partial class MainWindow : Window
         SpeedText.Text = online && _state?.DownloadMbps is double mbps ? $"{mbps:0.#} Mbps" : "—";
         EndpointText.Text = online && Uri.TryCreate(_state?.LocalEndpoint, UriKind.Absolute, out Uri? endpoint)
             ? $"{LocalProxy}  {endpoint.Authority}" : string.Empty;
-        if (string.IsNullOrEmpty(MessageText.Text) || MessageText.Text == ProxyHint || MessageText.Text == TunHint)
+        if (string.IsNullOrEmpty(MessageText.Text) || MessageText.Text == ProxyHint || MessageText.Text == TunHint || MessageText.Text == TunProxyHint)
             SetMessage(modeHint);
     }
 
@@ -250,7 +277,7 @@ public partial class MainWindow : Window
             if (stopping)
                 await _runtime.DisconnectAsync(_closed.Token);
             else
-                await _runtime.ConnectAsync(Selected?.Id, Tun ? "tun" : "system-proxy", _logLevel, _closed.Token, StableToggle.IsChecked == true);
+                await _connect(Selected?.Id, Mode, _logLevel, _closed.Token, StableToggle.IsChecked == true);
         }
         catch (Exception ex) { failure = ex; }
         try

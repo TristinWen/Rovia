@@ -1,0 +1,166 @@
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Rovia.Config.Storage;
+using Rovia.Core.Models;
+using Rovia.Runtime.Runtime;
+
+namespace Rovia.Desktop.Tests;
+
+public sealed class DesktopLaunchTests : IDisposable
+{
+    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("rovia-start-");
+    private readonly string _pipe = $"rovia-start-{Guid.NewGuid():N}";
+    private readonly List<(string? Node, string Mode, bool Stable)> _calls = [];
+
+    public void Dispose() => _dir.Delete(true);
+
+    private MainWindow Window(string args, string? mode = null)
+    {
+        new JsonNodeRepository(Path.Combine(_dir.FullName, "nodes.json")).Add(new ProxyNode
+        {
+            Id = "first", Protocol = ProxyProtocol.Vless, Name = "First", Host = "a.example", Port = 443
+        });
+        var launch = DesktopLaunch.Parse(args.Split(' '), mode);
+        Assert.NotNull(launch);
+        return new MainWindow(_dir.FullName, _pipe, launch, (node, selectedMode, _, _, stable) =>
+        {
+            _calls.Add((node, selectedMode, stable));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Theory]
+    [InlineData("--connect")]
+    [InlineData("--connect --stable")]
+    [InlineData("--connect-auto --connect other")]
+    [InlineData("--connect other --stable")]
+    [InlineData("--connect-auto --connect-auto")]
+    [InlineData("--stable")]
+    [InlineData("--connect-auto --typo")]
+    public void MalformedCommandsCannotStartAHost(string args) =>
+        Assert.Null(DesktopLaunch.Parse(args.Split(' '), null));
+
+    [Fact]
+    public void InvalidModeCannotSilentlyDowngradeAnAutomaticConnection()
+    {
+        Assert.Null(DesktopLaunch.Parse(["--connect-auto"], "tun-prox"));
+        Assert.Equal("tun", DesktopLaunch.Parse(["--connect-auto"], "TUN")?.Mode);
+    }
+
+    [Fact]
+    public void ActivationUsesOneSignalPerDataDirectory()
+    {
+        var path = _dir.FullName;
+        string name = DesktopLaunch.ActivationName(path);
+        Assert.Equal(name, DesktopLaunch.ActivationName(Path.Combine(path, ".")));
+        Assert.NotEqual(name, DesktopLaunch.ActivationName(Path.Combine(path, "other")));
+        if (!OperatingSystem.IsWindows()) return;
+        using var primary = new EventWaitHandle(false, EventResetMode.AutoReset, name, out bool first);
+        using var secondary = new EventWaitHandle(false, EventResetMode.AutoReset, name, out bool second);
+        Assert.True(first);
+        Assert.False(second);
+        secondary.Set();
+        Assert.True(primary.WaitOne(0));
+    }
+
+    [AvaloniaTheory]
+    [InlineData("--connect first")]
+    [InlineData("--connect route_a7937b64b8caa58f03721bb6")]
+    public async Task HiddenStartupUsesExplicitRouteAndCombinedModeOnce(string args)
+    {
+        var window = Window("--start-in-tray " + args, "tun-proxy");
+        try
+        {
+            await window.InitializeSessionAsync();
+            Assert.False(window.IsVisible);
+            Assert.Equal(("first", "tun-proxy", false), Assert.Single(_calls));
+            window.Show();
+            window.Hide();
+            window.Show();
+            await window.InitializeSessionAsync();
+            Assert.Single(_calls);
+            Assert.False(File.Exists(Path.Combine(_dir.FullName, "minimize-to-tray")));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task TrayOnlySessionCanExitWithoutEverOpeningAWindow()
+    {
+        var window = Window("--start-in-tray");
+        bool opened = false, closed = false;
+        window.Opened += (_, _) => opened = true;
+        window.Closed += (_, _) => closed = true;
+        try
+        {
+            await window.StartInTrayAsync();
+            Assert.False(window.IsVisible);
+            Assert.False(opened);
+            Assert.Empty(_calls);
+        }
+        finally { window.Close(); }
+        Assert.True(closed);
+    }
+
+    [AvaloniaFact]
+    public async Task StableAutomaticConnectionUsesSystemProxyByDefault()
+    {
+        var window = Window("--connect-auto --stable --start-in-tray");
+        try
+        {
+            await window.InitializeSessionAsync();
+            Assert.Equal(((string?)null, "system-proxy", true), Assert.Single(_calls));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("--start-in-tray")]
+    [InlineData("--start-in-tray --connect nonexistent")]
+    public async Task AttachOnlyOrMissingRouteNeverFallsBackToAuto(string args)
+    {
+        var window = Window(args);
+        try
+        {
+            await window.InitializeSessionAsync();
+            Assert.Empty(_calls);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExistingOrUnconfirmedHostIsNeverReplaced(bool mismatch)
+    {
+        var state = new RuntimeState
+        {
+            IsRunning = true, ProcessId = Environment.ProcessId, StartedAt = DateTimeOffset.UtcNow,
+            TrafficMode = "tun-proxy", LocalEndpoint = "http://127.0.0.1:10808", NodeId = "first"
+        };
+        new RuntimeStateStore(Path.Combine(_dir.FullName, "runtime-state.json")).Write(state);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        bool disconnected = false;
+        var server = new RuntimeControlServer(_pipe, () => mismatch ? state with { ProcessId = 0 } : state,
+            () => disconnected = true);
+        Task running = server.RunAsync(stop.Token);
+        var window = Window("--start-in-tray --connect-auto");
+        try
+        {
+            await window.InitializeSessionAsync();
+            Assert.Empty(_calls);
+            Assert.False(disconnected);
+            if (!mismatch)
+            {
+                Assert.Equal("tun-proxy", Assert.IsType<ComboBoxItem>(window.ModeComboBox.SelectedItem).Tag);
+                Assert.Contains("10808", window.EndpointText.Text);
+            }
+        }
+        finally
+        {
+            window.Close();
+            stop.Cancel();
+            await running;
+        }
+    }
+}
