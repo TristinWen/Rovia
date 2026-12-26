@@ -224,8 +224,7 @@ internal static partial class RoviaCli
                 _ => "backend_failed"
             };
             var saved = request?.Gate is not null && sessionId is not null
-                ? SaveReceipt(request, dataDirectory, code == "cancelled" ? "cancelled" :
-                    launched ? "interrupted" : code == "workload_rejected" ? "rejected" : "unavailable")
+                ? SaveReceipt(request, dataDirectory, WorkloadReceipt.FailureOutcome(code, launched))
                 : (Id: (string?)null, Storage: "off");
             if (json)
                 return WriteAgentResult(operation, request?.Gate is { } attempted ? new { trials = attempted.Trials, launched, receiptId = saved.Id, storage = saved.Storage } : null,

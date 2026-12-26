@@ -42,7 +42,7 @@ public static class RouteMemory
     {
         // Thresholds may change, but the sampler requests a different response for stream checks.
         var streams = plan.Needs.Select(n => n.MaxGapMs.HasValue).ToArray();
-        var rows = history.Where(r => r.Outcome != "cancelled" &&
+        var rows = history.Where(r => r.Outcome is not ("cancelled" or "unavailable") &&
             r.TargetKey == key && r.Access == access && r.Routes != null && r.RecordedAt <= now &&
             now - r.RecordedAt <= TimeSpan.FromDays(30) &&
             r.Limits.Select(l => l.MaxGapMs.HasValue).SequenceEqual(streams))

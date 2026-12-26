@@ -15,6 +15,15 @@ public sealed record WorkloadReceipt(string Id, DateTimeOffset RecordedAt, strin
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Access { get; init; }
 
+    // Local output and cleanup failures do not establish loss of the route.
+    public static string FailureOutcome(string code, bool launched) => code switch
+    {
+        "cancelled" => "cancelled",
+        "interrupted" or "route_changed" when launched => "interrupted",
+        "workload_rejected" when !launched => "rejected",
+        _ => "unavailable"
+    };
+
     public WorkloadTrial[] Replay(WorkloadPlan plan, string targetKey)
     {
         if (targetKey != TargetKey || plan.Needs.Length != Limits.Length)

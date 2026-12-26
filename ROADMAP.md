@@ -260,3 +260,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.1 · Pool process tree rows and retain fresh process identity checks on every sample.
 - R15.1 · Reuse dual-stack TCP buffers with bounded reads and clear them before returning to the pool.
 - R15.1 · Hand the verified public key to the exact node once within eight seconds of ranking. Keep sing-box pin enforcement and test a closed QUIC listener, changed profiles and repeat launches.
+- R15.1 · Distinguish local output and cleanup errors from an interrupted transport. Retain unavailable receipts for inspection without awarding or penalizing the route.

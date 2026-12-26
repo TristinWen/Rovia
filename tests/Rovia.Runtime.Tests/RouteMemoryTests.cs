@@ -113,14 +113,25 @@ public class RouteMemoryTests
         Assert.Null(evidence.MaxGapMs);
     }
 
+    [Theory]
+    [InlineData("output_failed", true, "unavailable")]
+    [InlineData("cleanup_failed", true, "unavailable")]
+    [InlineData("cancelled", true, "cancelled")]
+    [InlineData("interrupted", true, "interrupted")]
+    [InlineData("route_changed", true, "interrupted")]
+    [InlineData("route_changed", false, "unavailable")]
+    [InlineData("workload_rejected", false, "rejected")]
+    public void ReceiptSeparatesLauncherErrorsFromRouteLoss(string code, bool launched, string expected) =>
+        Assert.Equal(expected, WorkloadReceipt.FailureOutcome(code, launched));
+
     [Fact]
-    public void CancelledTasksCannotQualifyOrPenalizeARoute()
+    public void CancelledOrUnavailableTasksCannotQualifyOrPenalizeARoute()
     {
         var now = DateTimeOffset.UtcNow;
         WorkloadReceipt Row(string outcome) => new(Guid.NewGuid().ToString("N"), now, "target", outcome,
             [new(1000, null)], [new([new(new(0, 420, null, "ok"), "pass")])]) { Routes = ["route"] };
         WorkloadPlan plan = new(1, [new("model", 500)]);
-        var rows = new[] { Row("completed"), Row("interrupted"), Row("cancelled") };
+        var rows = new[] { Row("completed"), Row("interrupted"), Row("cancelled"), Row("unavailable") };
         var route = Assert.Single(RouteMemory.Summarize(rows, plan, "target", now));
         Assert.Equal(2, route.Samples);
         Assert.Equal(1, route.Interrupted);
