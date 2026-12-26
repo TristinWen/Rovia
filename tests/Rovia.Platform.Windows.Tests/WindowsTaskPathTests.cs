@@ -11,6 +11,28 @@ namespace Rovia.Platform.Windows.Tests;
 public sealed class WindowsTaskPathTests
 {
     [Fact]
+    public void SnapshotTraversalIgnoresStaleRowsRecycledParentsAndCycles()
+    {
+        TaskProcess root = new(1, 100);
+        (int Id, int Parent)[] rows = [(3, 2), (2, 1), (4, 1), (5, 4), (1, 3), (6, 1)];
+        var tree = WindowsTaskPath.Descendants(root, rows.AsSpan(0, 5), id => id switch
+        {
+            2 => 200, 3 => 300, 4 => 50, _ => throw new InvalidOperationException()
+        });
+        Assert.Equal(new TaskProcess[] { root, new(2, 200), new(3, 300) }, tree);
+        // The next sample must not reuse any of the previous relationships or creation times.
+        Assert.Equal(new[] { root }, WindowsTaskPath.Descendants(root, rows, _ => 0));
+    }
+
+    [Fact]
+    public void SnapshotTraversalRetainsTheProcessLimit()
+    {
+        (int Id, int Parent)[] rows = Enumerable.Range(2, 1000).Select(id => (id, 1)).ToArray();
+        var tree = WindowsTaskPath.Descendants(new TaskProcess(1, 100), rows, _ => 200);
+        Assert.Equal(128, tree.Count);
+    }
+
+    [Fact]
     public void OnlyEstablishedSocketsOwnedByTheTaskCanContribute()
     {
         var a = Table(4, (42, "127.0.0.1", 2080, 5), (42, "127.0.0.1", 1080, 5),

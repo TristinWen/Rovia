@@ -257,3 +257,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.1 · Recheck the first miss after two seconds while keeping healthy probes thirty seconds apart. Require two failures and a fresh standby verification, then restore the normal cadence.
 - R15.1 · Use the recent P95 of the slowest service to distinguish consistently reliable routes with a clear latency difference.
 - R15.1 · Recognize the approval flag while requiring explicit JSON output for event capture. Explain separate Codex processes, standby recovery and the limits of noninteractive approval.
+- R15.1 · Pool process tree rows and retain fresh process identity checks on every sample.

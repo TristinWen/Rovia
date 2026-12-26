@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Net;
@@ -17,11 +18,25 @@ public static class WindowsTaskPath
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern SafeFileHandle CreateToolhelp32Snapshot(uint flags, uint id);
 
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    private static extern bool Process32FirstW(SafeFileHandle snapshot, [In, Out] byte[] entry);
+    // PROCESSENTRY32W includes a pointer-sized default heap ID and MAX_PATH UTF-16 characters.
+    // Use a blittable layout to avoid marshalling names we never read.
+    [StructLayout(LayoutKind.Sequential, Size = 260 * 2)]
+    private struct FileNameBuffer { }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessEntry
+    {
+        public int Size, Usage, Id;
+        public nuint DefaultHeap;
+        public int ModuleId, Threads, Parent, Priority, Flags;
+        public FileNameBuffer FileName;
+    }
 
     [DllImport("kernel32.dll", ExactSpelling = true)]
-    private static extern bool Process32NextW(SafeFileHandle snapshot, [In, Out] byte[] entry);
+    private static extern bool Process32FirstW(SafeFileHandle snapshot, ref ProcessEntry entry);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern bool Process32NextW(SafeFileHandle snapshot, ref ProcessEntry entry);
 
     // Use query-only handles. Process.WorkingSet64 can cause a system-wide process query per PID.
     [DllImport("kernel32.dll", ExactSpelling = true)]
@@ -94,35 +109,47 @@ public static class WindowsTaskPath
         }
     }
 
-    // PROCESSENTRY32W contains a pointer-sized default heap ID before the parent PID.
-    // Use one buffer, retaining only the integers needed for the ancestry walk.
+    // Pool only storage. Every observation takes a fresh process snapshot.
     private static List<TaskProcess> ReadTree(TaskProcess root)
     {
-        List<TaskProcess> tree = [root];
         using var snapshot = CreateToolhelp32Snapshot(2, 0);
-        if (snapshot.IsInvalid) return tree;
-        var entry = new byte[IntPtr.Size == 8 ? 568 : 556];
-        BinaryPrimitives.WriteInt32LittleEndian(entry, entry.Length);
-        if (!Process32FirstW(snapshot, entry)) return tree;
-        Dictionary<int, List<int>> children = [];
-        do
+        ProcessEntry entry = new() { Size = Marshal.SizeOf<ProcessEntry>() };
+        if (snapshot.IsInvalid || !Process32FirstW(snapshot, ref entry)) return [root];
+        var pool = ArrayPool<(int Id, int Parent)>.Shared;
+        var rows = pool.Rent(512);
+        try
         {
-            int parent = BinaryPrimitives.ReadInt32LittleEndian(entry.AsSpan(IntPtr.Size == 8 ? 32 : 24));
-            if (!children.TryGetValue(parent, out var list)) children[parent] = list = [];
-            list.Add(BinaryPrimitives.ReadInt32LittleEndian(entry.AsSpan(8)));
+            int count = 0;
+            do
+            {
+                if (count == rows.Length)
+                {
+                    var larger = pool.Rent(count * 2);
+                    rows.CopyTo(larger, 0);
+                    pool.Return(rows, clearArray: true);
+                    rows = larger;
+                }
+                rows[count++] = (entry.Id, entry.Parent);
+            }
+            while (Process32NextW(snapshot, ref entry));
+            return Descendants(root, rows.AsSpan(0, count), static id => StartTime(id, out _, out _));
         }
-        while (Process32NextW(snapshot, entry));
+        finally { pool.Return(rows, clearArray: true); }
+    }
 
+    internal static List<TaskProcess> Descendants(TaskProcess root, ReadOnlySpan<(int Id, int Parent)> rows,
+        Func<int, long> startedAt)
+    {
+        List<TaskProcess> tree = [root];
         HashSet<int> seen = [root.Id];
         for (int index = 0; index < tree.Count; index++)
         {
             TaskProcess parent = tree[index];
-            if (!children.TryGetValue(parent.Id, out var list)) continue;
-            foreach (int id in list)
+            foreach (var (id, parentId) in rows)
             {
                 if (tree.Count >= MaxProcesses) return tree;
-                if (!seen.Add(id)) continue;
-                var started = StartTime(id, out _, out _);
+                if (parentId != parent.Id || !seen.Add(id)) continue;
+                var started = startedAt(id);
                 if (started >= parent.StartedUtcTicks) tree.Add(new TaskProcess(id, started));
             }
         }
