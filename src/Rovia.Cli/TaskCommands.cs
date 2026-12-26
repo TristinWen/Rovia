@@ -183,14 +183,12 @@ internal static partial class RoviaCli
                     Rovia.Core.Abstractions.IProxyBackend Backend(int port)
                     {
                         if (request.Standby == null) return CreateTaskBackend(port);
-                        async Task<bool> Verify(Uri endpoint, CancellationToken token)
-                        {
-                            if ((await verifier.VerifyFirstSuccessAsync(endpoint, token)).FastestSuccess == null) return false;
-                            return gate == null || await gate.CheckStandbyAsync(endpoint, token);
-                        }
+                        async Task<bool> Verify(Uri endpoint, CancellationToken token) =>
+                            (await verifier.VerifyFirstSuccessAsync(endpoint, token)).Success;
                         return standby = new StandbyBackend(port, CreateTaskBackend, candidates[1], Verify,
                             host.ClearBackendConfigs, host.StandbyEvent)
                         {
+                            CheckWorkload = gate == null ? null : gate.CheckStandbyAsync,
                             FastFailover = true,
                             VerifyPeer = OperatingSystem.IsWindows() ? Rovia.Platform.Windows.Proxy.WindowsTaskPathGuard.Verify : null
                         };

@@ -24,7 +24,8 @@ public sealed class StandbyBackendTests
         public long Ticks;
         public Func<int, CancellationToken, Task<bool>> Check = (_, _) => Task.FromResult(true);
 
-        public Fixture(int intervalMs = 0, Func<bool, CancellationToken, Task<bool>>? heartbeat = null)
+        public Fixture(int intervalMs = 0, Func<bool, CancellationToken, Task<bool>>? heartbeat = null,
+            Func<Uri, CancellationToken, Task<bool>>? workload = null)
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -37,6 +38,7 @@ public sealed class StandbyBackendTests
                 return Check(uri.Port, token);
             }, () => Cleanups++, Events.Add)
             {
+                CheckWorkload = workload,
                 FastFailover = heartbeat != null,
                 Reachability = heartbeat,
                 TickCount = () => Ticks,
@@ -122,6 +124,39 @@ public sealed class StandbyBackendTests
         await f.First.StopAsync();
         Assert.False((await f.Backend.GetStatusAsync()).IsRunning);
         Assert.DoesNotContain("standby-promoted", f.Events);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task CutoverRechecksEgressAndWorkloadTogetherAndRequiresBoth(bool egressOk, bool serviceOk)
+    {
+        var egress = new TaskCompletionSource<bool>();
+        int services = 0;
+        await using var f = new Fixture(30_000, (_, _) => Task.FromResult(false), (_, _) =>
+        {
+            if (++services == 1) return Task.FromResult(true);
+            egress.SetResult(egressOk);
+            return Task.FromResult(serviceOk);
+        });
+        await f.Backend.StartAsync(f.Primary);
+        f.Backend.Arm();
+        f.Check = (_, _) => egress.Task;
+        f.Ticks = 2_000;
+        var status = await f.Backend.GetStatusAsync();
+        Assert.Equal(2, services);
+        Assert.Equal(egressOk && serviceOk ? f.Backup.Id : f.Primary.Id, status.NodeId);
+    }
+
+    [Fact]
+    public async Task FailedStartupEgressNeverProbesWorkloadTargets()
+    {
+        int calls = 0;
+        await using var f = new Fixture(workload: (_, _) => { calls++; return Task.FromResult(true); });
+        f.Check = (_, _) => Task.FromResult(false);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => f.Backend.StartAsync(f.Primary));
+        Assert.Equal(0, calls);
     }
 
     [Fact]

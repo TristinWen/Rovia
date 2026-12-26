@@ -29,6 +29,7 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
     private DrainingRelay? _relay;
     private StandbyWatch? _watch;
     private StandbyHeartbeat? _heartbeat;
+    public Func<Uri, CancellationToken, Task<bool>>? CheckWorkload { get; init; }
     public bool FastFailover { get; init; }
     internal Func<bool, CancellationToken, Task<bool>>? Reachability { get; init; }
     private bool _armed, _promoted, _unavailable, _failed, _disposed;
@@ -147,11 +148,22 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
         {
             var endpoint = Endpoint(expected.LocalEndpoint!.Port);
             if (!await CurrentAsync(backend, expected, timeout.Token) ||
-                !await verify(endpoint, timeout.Token).WaitAsync(timeout.Token)) return false;
+                !await AcceptAsync(endpoint, timeout.Token).WaitAsync(timeout.Token)) return false;
             // After a stall a queued success can run before the timeout callback.
             return await CurrentAsync(backend, expected, timeout.Token) && TickCount() - started < VerificationBudgetMs;
         }
         catch (Exception) when (!token.IsCancellationRequested) { return false; }
+    }
+
+    private async Task<bool> AcceptAsync(Uri endpoint, CancellationToken token)
+    {
+        var egress = verify(endpoint, token);
+        if (CheckWorkload == null) return await egress;
+        // At startup, establish reachability before contacting workload targets.
+        // After both routes have passed startup, recheck both gates concurrently.
+        if (!_armed) return await egress && await CheckWorkload(endpoint, token);
+        var results = await Task.WhenAll(egress, CheckWorkload(endpoint, token));
+        return results[0] && results[1];
     }
 
     private static Uri Endpoint(int port) => new($"http://127.0.0.1:{port}");
