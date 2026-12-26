@@ -83,6 +83,13 @@ try {
         }
         Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $root $path)
     }
+    # The primary installation verifies the whole ZIP before copying any login actions.
+    $null = [IO.Directory]::CreateDirectory((Join-Path $root 'scripts'))
+    foreach ($script in 'Start-RoviaHost.ps1','Start-RoviaTray.ps1','RoviaSignIn.ps1','Start-RoviaPrimary.ps1') {
+        $source = Get-Item -LiteralPath (Join-Path $PSScriptRoot $script)
+        if ($source.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected script link.' }
+        Copy-Item -LiteralPath $source.FullName -Destination (Join-Path $root 'scripts')
+    }
     $docs = & git -C $repository ls-files -- 'docs/*.md' 'README.md' 'ROADMAP.md' 'LICENSE'
     if ($LASTEXITCODE -ne 0 -or 'README.md' -notin $docs -or 'ROADMAP.md' -notin $docs) { throw 'Missing tracked documentation.' }
     foreach ($doc in $docs) {
