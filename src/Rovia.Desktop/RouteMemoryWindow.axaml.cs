@@ -129,8 +129,8 @@ public partial class RouteMemoryWindow : Window
                     e.Qualified ? Pick("Eligible", "样本充足") : Pick("Limited", "样本不足"),
                     Brush.Parse(e.Qualified ? "#68E3B2" : "#FFC082"))).ToArray();
                 if (evidence.Length == 0)
-                    Empty.Text = Pick("No linked receipts. Enable observation, keep receipts and test a private route.",
-                        "暂无关联回执。启用观察模式并保留回执，然后在任务验收中测试独立线路。");
+                    Empty.Text = Pick("No matching samples. Enable observation and test a private route with this workload.",
+                        "暂无匹配样本。请启用观察模式，并用当前任务清单验收独立线路。");
             }
             else
             {

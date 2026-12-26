@@ -31,14 +31,19 @@ public static class RouteMemory
     public static RouteEvidence[] Summarize(IEnumerable<WorkloadReceipt> history, WorkloadPlan plan,
         string key, DateTimeOffset now, string? access = null)
     {
+        // Thresholds may change, but the sampler requests a different response for stream checks.
+        var streams = plan.Needs.Select(n => n.MaxGapMs.HasValue).ToArray();
         var rows = history.Where(r => r.Outcome != "cancelled" &&
             r.TargetKey == key && r.Access == access && r.Routes != null && r.RecordedAt <= now &&
-            now - r.RecordedAt <= TimeSpan.FromDays(30)).SelectMany(r => r.Replay(plan, key).Select((trial, i) =>
+            now - r.RecordedAt <= TimeSpan.FromDays(30) &&
+            r.Limits.Select(l => l.MaxGapMs.HasValue).SequenceEqual(streams))
+            .SelectMany(r => r.Replay(plan, key).Select((trial, i) =>
                 new { Route = r.Routes![i], Trial = trial, Weight = Math.Pow(.5, (now - r.RecordedAt).TotalDays / 7),
                     Outcome = r.Trials[i].Passed ? r.Outcome : "rejected" }));
         return rows.GroupBy(x => x.Route).Select(g =>
         {
-            var samples = g.SelectMany(row => row.Trial.Checks.Select(c => c.Sample)).ToArray();
+            var samples = g.SelectMany(row => row.Trial.Checks.Select(c => c.Sample))
+                .Where(s => s.Status is "ok" or "sample-limit").ToArray();
             var times = samples.Select(s => s.FirstByteMs).OfType<int>().Order().ToArray();
             double weight = g.Sum(row => row.Weight);
             double good = g.Where(row => row.Trial.Passed && row.Outcome != "interrupted").Sum(row => row.Weight);

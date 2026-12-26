@@ -4,6 +4,39 @@ namespace Rovia.Runtime.Tests;
 
 public class RouteMemoryTests
 {
+    private static WorkloadReceipt Sample(DateTimeOffset at, string route, int first, int? gap = null) =>
+        new(Guid.NewGuid().ToString("N"), at, "target", "passed", [new(3000, gap == null ? null : 2000)],
+            [new([new(new(0, first, gap, "ok"), "pass")])]) { Routes = [route] };
+
+    [Fact]
+    public void NeverTurnsAnUnmeasuredStreamIntoAFailureOrMixesProbeModes()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var rows = new[] { Sample(now, "a", 80), Sample(now, "b", 100, 40) };
+        RouteEvidence Only(int? gap) => Assert.Single(RouteMemory.Summarize(rows,
+            new(1, [new("model", 500, gap)]), "target", now));
+        Assert.Equal("a", Only(null).Route);
+        Assert.Equal("b", Only(100).Route);
+        Assert.Equal(1, Only(100).Passed);
+        Assert.Equal(0, Only(30).Passed);
+    }
+
+    [Fact]
+    public void FailedServicesDoNotContributePartialLatencyMeasurements()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var failed = Sample(now, "a", 500, 100) with
+        {
+            Outcome = "rejected",
+            Trials = [new([new(new(0, 500, 100, "service-error"), "service-error")])]
+        };
+        var evidence = Assert.Single(RouteMemory.Summarize([failed], new(1, [new("model", 500, 200)]), "target", now));
+        Assert.Equal(1, evidence.Samples);
+        Assert.Equal(0, evidence.Passed);
+        Assert.Null(evidence.P95FirstByteMs);
+        Assert.Null(evidence.MaxGapMs);
+    }
+
     [Fact]
     public void CancelledTasksCannotQualifyOrPenalizeARoute()
     {
