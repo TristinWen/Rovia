@@ -296,3 +296,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3.1 · Validate the active listener before showing read-only status and skip privileged log polling. Separate tray and management activation and explain controls in both languages.
 - R15.3.1 · Limit the elevated action to a fixed installed host with a clean process environment and interactive logon. Reuse a verified live session and test identity, occupied ports and bounded network retries.
 - R15.3.1 · Launch the tray as the interactive user without requesting a second connection. Respect the observation lock, original deadline and manual stop marker.
+- R15.3.1 · Disable only the verified user task and remove its matching startup shortcut. Keep the existing core path and open the new management UI without reconnecting.

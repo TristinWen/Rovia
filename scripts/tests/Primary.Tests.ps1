@@ -9,6 +9,9 @@ foreach ($node in $ast.FindAll({param($part) $part -is [Management.Automation.La
 }
 $plan = @{ clientId = 17; listenerId = 21; bypass = '<local>' }
 $root = 'C:\Program Files\Rovia\R15.3'
+$managedLogin = $true
+$app = "$root\15.3.1"
+function Disable-RoviaLogon { $script:events += 'disable-task' }
 $core = 'old-backend'
 $registry = 'simulated-registry'
 $desktop = 'simulated-desktop'
@@ -59,7 +62,7 @@ Assert-Refusal { Restore-Previous }
 $script:listener = $null
 $script:client = $null
 Restore-Previous
-if (($script:events -join ',') -ne 'disconnect,launch,restore-proxy,restore-proxy,restore-proxy,previous-verified') {
+if (($script:events -join ',') -ne 'disable-task,disconnect,launch,restore-proxy,restore-proxy,restore-proxy,previous-verified') {
     throw 'Missing rollback evidence'
 }
 'Offline primary handoff checks passed.'

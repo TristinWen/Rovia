@@ -8,8 +8,11 @@ $root = $PSScriptRoot
 $plan = Get-Content -LiteralPath "$root\primary.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 if ($plan.sid -ne $identity.User.Value -or $root -ne "$env:ProgramFiles\Rovia\R15.3") { throw 'Unexpected installation' }
-$cli = "$root\rovia.exe"
-$desktop = "$root\Rovia.Desktop.exe"
+$managedLogin = [IO.File]::Exists("$root\sign-in.enabled")
+$app = if ($managedLogin) { "$root\15.3.1" } else { $root }
+if ($managedLogin) { . "$app\scripts\RoviaSignIn.ps1" }
+$cli = "$app\rovia.exe"
+$desktop = "$app\Rovia.Desktop.exe"
 $ps = "$PSHOME\powershell.exe"
 $old = $plan.previous
 $core = Join-Path (Split-Path -Parent $old) 'bin\xray\xray.exe'
@@ -87,10 +90,13 @@ function Restore-Previous {
     $owner = Get-Listener
     if ($owner -and $owner.Path -notin @($env:ROVIA_SING_BOX,$core)) { throw 'Another proxy owns the port' }
     if (Test-Path -LiteralPath $enabled) { Remove-Item -LiteralPath $enabled }
+    if ($managedLogin) { Disable-RoviaLogon $app }
     $loginLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'Rovia R15.3.lnk'
     if (Test-Path -LiteralPath $loginLink) {
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut($loginLink)
-        if ($link.Arguments -eq (Get-LoginArguments)) { Remove-Item -LiteralPath $loginLink }
+        $matchesLogin = $link.Arguments -eq (Get-LoginArguments) -or
+            ($managedLogin -and $link.Arguments -eq (Get-RoviaTrayArguments $app))
+        if ($link.TargetPath -eq $ps -and $matchesLogin) { Remove-Item -LiteralPath $loginLink }
     }
     if (Test-Path -LiteralPath $week) { [IO.File]::WriteAllText("$week\stop.flag", 'rollback') }
     $status = & $cli status --json | ConvertFrom-Json
@@ -162,7 +168,12 @@ try {
     if ($Action -eq 'Rollback') { Restore-Previous; return }
     if ($Action -eq 'Open') {
         if (!(Test-Path -LiteralPath $enabled)) { throw 'Primary disabled' }
-        Start-Process -FilePath $desktop -WorkingDirectory $root -WindowStyle Hidden -ArgumentList '--connect-auto --stable'
+        if ($managedLogin) {
+            # Explicit user action only. Opening management must not change the active connection.
+            Start-Process -FilePath $desktop -WorkingDirectory $app -WindowStyle Normal
+        } else {
+            Start-Process -FilePath $desktop -WorkingDirectory $root -WindowStyle Hidden -ArgumentList '--connect-auto --stable'
+        }
         return
     }
     if ($Action -eq 'Check') {
@@ -171,6 +182,7 @@ try {
         Write-Stage 'rollback-target-checked'
         return
     }
+    if ($managedLogin) { throw 'Use the installed sign-in task' }
     if ($Action -eq 'Takeover') {
         $pair = Get-CheckedPair
         if (!(Test-Proxy)) { throw 'Check previous connectivity' }
