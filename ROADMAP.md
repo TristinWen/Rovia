@@ -298,3 +298,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3.1 · Launch the tray as the interactive user without requesting a second connection. Respect the observation lock, original deadline and manual stop marker.
 - R15.3.1 · Disable only the verified user task and remove its matching startup shortcut. Keep the existing core path and open the new management UI without reconnecting.
 - R15.3.1 · Package only the approved startup scripts and reject file links. Include the login actions in the existing per-entry integrity check.
+- R15.3.1 · Create the expected destination before extracting the newly bundled actions. Keep entry-by-entry verification enabled for all packaged PowerShell files.

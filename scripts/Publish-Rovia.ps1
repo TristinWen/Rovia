@@ -143,6 +143,7 @@ $notice 请从可信来源获取并验证文件。
         if ($zip.Entries.Count -ne $manifest.Count) { throw 'Archive has an unexpected entry count.' }
         $null = [IO.Directory]::CreateDirectory((Join-Path $expanded 'Rovia\runtime'))
         $null = [IO.Directory]::CreateDirectory((Join-Path $expanded 'Rovia\docs'))
+        $null = [IO.Directory]::CreateDirectory((Join-Path $expanded 'Rovia\scripts'))
         foreach ($entry in $zip.Entries) {
             $key = $entry.FullName.Replace('\','/')
             if (!$manifest.ContainsKey($key)) { throw 'Unexpected or duplicate ZIP entry.' }
