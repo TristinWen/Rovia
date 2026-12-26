@@ -1,6 +1,40 @@
 # Windows field validation
 
-## What the numbers cover
+## R15 Windows x64 validation
+
+The earlier measurements below describe earlier builds. R15 used an isolated data directory, a real HY2 route and a real VLESS route. The launcher selected the user's test endpoints for ChatGPT, GitHub and PyPI. Public HTTPS checks alone cannot verify a signed-in model request. The Codex CLI used the existing account through an authorized temporary home. The test removed its temporary login link and kept the existing Windows proxy and user .env in place.
+
+### Codex
+
+Each trial requested a change to a small Python module, required the client to run the local test, compared test bytes, parsed the completed model turn and independently reran the assertions. No production repository or credentials were passed into the task prompts.
+
+| Rovia build stage | Route and workload | Result | Elapsed seconds | Launcher + proxy peak MiB |
+| --- | --- | --- | ---: | ---: |
+| R5 control | HY2, wrapper, count even integers | Pass | 51.48 | 110.2 |
+| Task observation | HY2, global rules with direct matches blocked, count even integers | Pass | 42.23 | 117.5 |
+| Task observation | HY2, same policy, unique sort | Pass | 38.50 | 106.8 |
+| Task observation | HY2, same policy, sum positives | Pass | 45.16 | 107.2 |
+| Project and JSONL | VLESS, count even integers | Pass | 55.39 | 99.9 |
+| Project and JSONL | HY2 + VLESS standby, count even integers | Pass | 57.42 | 155.5 |
+| Guarded standby retest | HY2 + VLESS standby, count even integers | Pass | 49.39 | 163.9 |
+| R15 publish | HY2 + VLESS standby, count even integers | Pass | 48.61 | 154.2 |
+| R15 fixture retest | HY2 + VLESS standby, count even integers | Pass | 70.27 | 153.0 |
+| R15 with project-local interpreter | HY2 + VLESS standby, count even integers | Pass | 85.92 | 159.1 |
+
+The first three single-route trials recorded 64/66, 61/62 and 60/61 expected-listener samples. Memory associated all three trials with a single route. All had zero process exit and a separate passing test. The first standby run matched the assigned relay in Rovia's observations (74/75). An external sampler originally looked only for a backend listener, so it could not recognize the foreground relay. After including the launcher listener it independently observed the expected destination too. No off-loopback Codex TCP peer appeared in the samples. This is partial evidence, not verification of every packet or of public egress identity.
+
+The timeline caught failed commands inside successful model turns. Several attempts reported an unrecognized command involving a Python path in the Windows sandbox. Codex recovered within the turn. The final fixture explicitly supplies the interpreter in the task directory. It completed eight commands with no failed tool event. The assigned listener was observed in 101 of 102 internal samples and by the external sampler. Stderr still contained 'not supported' text, with no failed turn attributed to it. The sample is small and workloads repeat. There is no reliability percentage for arbitrary tasks or evidence of a sustained performance improvement. Peak working sets exclude Codex itself, other proxies and the sampler.
+
+### Recovery and enrollment
+
+- During a separate test with a single child, the harness terminated only the disposable primary sing-box process after a successful HTTPS request. Two runs observed promotion after about 1.91 and 1.92 seconds, including status-query delay. The latter used the Windows upstream socket guard. A new HTTPS request from the same client succeeded on the VLESS backup. The timeline recorded primary failure and standby promotion. The process was not replayed. This was not a live migration of an existing stream.
+- Two simultaneous isolated tasks ran on distinct real routes. Stopping the first left one live session. Stopping the other left none. The release build repeated the check.
+- Temporary local self-signed HY2 and TUIC v5 servers used an existing external proxy for internet access. The published CLI received HTTP 204 with the correct certificate fingerprints and rejected both mismatches. No public TUIC node was tested.
+- A native test on the interactive Windows desktop confirmed shell registration, hidden status updates, restoration using a synthetic window message, repeated minimization, settings preservation and disposal. The test did not move or click the user's mouse.
+- A local sampler comparison with three TCP children measured 1281/1469 ms of CPU over 50 samples before and 391/375 ms after. All 50 samples in each run saw the expected listener. The microbenchmark does not include the proxy or a model workflow.
+- A clean solution build reported zero warnings and errors. All 506 tests passed. There were seven additional native tray checks. No seven-day soak, physical network handoff, system-wide leak audit, new elevated TUN test or Authenticode signing was performed for R15.
+
+## Earlier tests · what the numbers cover
 
 One Windows x64 workstation, one existing Xray upstream and one short
 sample window. The isolated path used Rovia's sing-box client, a disposable

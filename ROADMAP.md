@@ -245,3 +245,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R10 · Observe opt-in Codex JSONL event codes while forwarding the original stdout bytes.
 - R11 · Keep Wi-Fi and Ethernet trial histories separate without identifying networks. Avoid learning from a session that changes network class or disables memory.
 - R15 · Describe local diagnosis, project declarations, evidence and standby costs. Document explicit recording controls and limits of proxy coverage.
+- R15 · Separate real task outcomes from TCP evidence and loopback experiments. Record test limits, promotion timing and measured process costs.
