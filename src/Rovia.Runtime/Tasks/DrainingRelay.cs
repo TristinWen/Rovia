@@ -13,11 +13,16 @@ public sealed class DrainingRelay : IAsyncDisposable
     private readonly TcpListener _listener;
     private readonly object _gate = new();
     private readonly int _limit;
+    private readonly Func<int, int, bool>? _verifyPeer;
     private int _upstream;
     private Task? _disposing;
 
     public DrainingRelay(int initialPort, int maxConnections = 128, int listenPort = 0)
+        : this(initialPort, maxConnections, listenPort, null) { }
+
+    internal DrainingRelay(int initialPort, int maxConnections, int listenPort, Func<int, int, bool>? verifyPeer)
     {
+        _verifyPeer = verifyPeer;
         if (initialPort is < 1 or > 65535 || initialPort == listenPort)
             throw new ArgumentOutOfRangeException(nameof(initialPort));
         if (maxConnections is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(maxConnections));
@@ -85,7 +90,7 @@ public sealed class DrainingRelay : IAsyncDisposable
         }
     }
 
-    private static async Task ForwardAsync(TcpClient client, int port, CancellationToken stop)
+    private async Task ForwardAsync(TcpClient client, int port, CancellationToken stop)
     {
         using (client)
         using (var upstream = new TcpClient(AddressFamily.InterNetwork))
@@ -95,6 +100,10 @@ public sealed class DrainingRelay : IAsyncDisposable
             {
                 client.NoDelay = upstream.NoDelay = true;
                 await upstream.ConnectAsync(IPAddress.Loopback, port, stream.Token).ConfigureAwait(false);
+                // Check this exact established connection before forwarding a single byte. A listening
+                // port can change owners between the health poll and ConnectAsync.
+                if (_verifyPeer != null && (upstream.Client.LocalEndPoint is not IPEndPoint source ||
+                    !source.Address.Equals(IPAddress.Loopback) || !_verifyPeer(port, source.Port))) return;
                 var inbound = client.GetStream();
                 var outbound = upstream.GetStream();
                 await Task.WhenAll(Copy(inbound, outbound, upstream.Client, stream),

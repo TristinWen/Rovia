@@ -67,6 +67,28 @@ public sealed class DrainingRelayTests
     }
 
     [Fact]
+    public async Task RejectedPeerReceivesNoPayloadEvenWhenClientHasBufferedWrites()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var token = timeout.Token;
+        using var first = Sink();
+        int seen = 0;
+        await using var relay = new DrainingRelay(Port(first), 2, 0, (_, port) =>
+        {
+            Interlocked.Exchange(ref seen, port);
+            return false;
+        });
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, relay.Port, token);
+        try { await client.GetStream().WriteAsync(new byte[] { 1, 2, 3 }, token); }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { }
+        using var peer = await first.AcceptTcpClientAsync(token);
+        int sourcePort = ((IPEndPoint)peer.Client.RemoteEndPoint!).Port;
+        await ClosedAsync(peer, token);
+        Assert.Equal(sourcePort, Volatile.Read(ref seen));
+    }
+
+    [Fact]
     public async Task SaturatedRelayRejectsExtraConnectionsAndPreservesExistingStream()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));

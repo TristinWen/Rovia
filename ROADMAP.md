@@ -236,3 +236,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R13 · Require distinct named routes and validate workload eligibility on both endpoints. Record promotion events and never replay a client or attribute mixed runs to one node.
 - R15 · Reduce Windows sampling overhead with verified per-process counter reads.
 - R10 · Exercise CLI session filtering and incident data boundaries.
+- R13 · Verify Windows relay socket ownership before forwarding client bytes.

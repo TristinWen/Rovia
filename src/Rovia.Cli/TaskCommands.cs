@@ -184,7 +184,10 @@ internal static partial class RoviaCli
                             return gate == null || await gate.CheckStandbyAsync(endpoint, token);
                         }
                         return standby = new StandbyBackend(port, CreateTaskBackend, candidates[1], Verify,
-                            host.ClearBackendConfigs, host.StandbyEvent);
+                            host.ClearBackendConfigs, host.StandbyEvent)
+                        {
+                            VerifyPeer = OperatingSystem.IsWindows() ? Rovia.Platform.Windows.Proxy.WindowsTaskPathGuard.Verify : null
+                        };
                     }
                     TaskRouteRunner runner = new(Backend, verifier, host.ClearBackendConfigs);
                     if (gate is not null) candidates = PreferMeasured(candidates.Take(WorkloadGate.CandidateLimit).ToArray(), request, dataDirectory);

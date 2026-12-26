@@ -25,6 +25,7 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
     private long _next;
     private Task<bool>? _health;
     private CancellationTokenSource? _probe;
+    public Func<BackendStatus, int, bool>? VerifyPeer { get; init; }
     internal TimeSpan ProbeInterval { get; init; } = TimeSpan.FromSeconds(30);
     public BackendCapabilities Capabilities => _primary?.Capabilities ?? new(false, false, false, false,
         new HashSet<ProxyProtocol>(Enum.GetValues<ProxyProtocol>()));
@@ -47,7 +48,12 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
                 !await CurrentAsync(_primary, _first, startup.Token))
                 throw new InvalidOperationException("Unable to verify both task backends.");
             startup.Token.ThrowIfCancellationRequested();
-            _relay = new DrainingRelay(primaryPort, listenPort: listenPort);
+            bool VerifyConnection(int port, int sourcePort)
+            {
+                var identity = port == primaryPort ? _first : port == backupPort ? _second : null;
+                return identity != null && VerifyPeer!(identity, sourcePort);
+            }
+            _relay = new DrainingRelay(primaryPort, 128, listenPort, VerifyPeer == null ? null : VerifyConnection);
             report("standby-ready");
         }
         catch
