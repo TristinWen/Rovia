@@ -301,3 +301,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3.1 · Create the expected destination before extracting the newly bundled actions. Keep entry-by-entry verification enabled for all packaged PowerShell files.
 - R15.3.1 · Verify the archive, protected installation and unchanged listener before activating sign-in. Switch shortcuts only after the real task reuses the live host and preserve the running sampler.
 - R15.3.1 · Describe login scope, protected management, rollback and the observation deadline. Record tray reuse and distinguish proxy continuity from verified Codex task completion.
+- R15.3.1 · Verify the scheduled task reused the active tunnel and repeated startup kept one tray and sampler. Record the installed Codex workflow and distinguish live checks from a cold Windows sign-in.
