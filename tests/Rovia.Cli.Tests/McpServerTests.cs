@@ -47,14 +47,14 @@ public sealed class McpServerTests
         using CliFixture fixture = new();
         string path = fixture.SeedNode();
         string before = File.ReadAllText(path);
-        string[] names = ["rovia_status", "rovia_list", "rovia_history", "rovia_capabilities"];
+        string[] names = ["rovia_status", "rovia_list", "rovia_history", "rovia_capabilities", "rovia_paths", "rovia_incident"];
         string[] calls = names.Select((name, index) => JsonSerializer.Serialize(new
         {
             jsonrpc = "2.0", id = index + 3, method = "tools/call", @params = new { name, arguments = new { } }
         })).ToArray();
         JsonElement[] replies = await ExchangeAsync(fixture, Initialize, Ready,
-            """{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""", calls[0], calls[1], calls[2], calls[3]);
-        Assert.Equal(6, replies.Length);
+            """{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""", calls[0], calls[1], calls[2], calls[3], calls[4], calls[5]);
+        Assert.Equal(8, replies.Length);
         JsonElement tools = replies[1].GetProperty("result").GetProperty("tools");
         Assert.Equal(names, tools.EnumerateArray().Select(tool => tool.GetProperty("name").GetString()));
         foreach (JsonElement tool in tools.EnumerateArray())

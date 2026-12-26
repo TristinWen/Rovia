@@ -81,7 +81,15 @@ internal static partial class RoviaCli
     {
         mcp = new { transport = "stdio", readOnly = true, tools = McpTools.Select(tool => tool.Name).ToArray() },
         operations = AgentOperations.Concat(["rules", "incident", "paths", "check", "memory", "doctor", "workloads", "receipts", "preflight", "apps", "guard", "privacy", "sessions", "run", "import", "subscription-add"]).ToArray(),
-        dryRun = new[] { "preflight", "apps", "guard", "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
+        taskTools = new
+        {
+            doctor = "doctor --explain --json", project = "check --workspace . --json",
+            paths = "paths --json", timeline = "incident last --json", learning = "memory --workload <name> --json",
+            policy = "rules test --stdin --json", snapshot = "rules snapshot --json",
+            standby = "run --profile <primary> --standby <backup> --dry-run --json -- <program>",
+            sessionOptions = new[] { "--policy", "--deny-direct", "--workspace", "--duration-ms", "--no-receipt", "--accept-system-conflict" }
+        },
+        dryRun = new[] { "doctor", "preflight", "apps", "guard", "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
         wait = new[] { "disconnect" },
         workload = new
         {
@@ -150,6 +158,16 @@ internal static partial class RoviaCli
             return operation switch
             {
                 "capabilities" => AgentResult(operation, AgentCapabilities()),
+                "paths" => AgentResult(operation, new
+                {
+                    sessions = new Rovia.Runtime.Tasks.TaskSessionStore(directory).Active().OrderByDescending(x => x.CreatedAt)
+                        .Take(32).Select(SessionView).ToArray(), coverage = PathCoverage
+                }),
+                "incident" => AgentResult(operation, new
+                {
+                    incidents = new Rovia.Runtime.Tasks.TaskIncidentHistory(directory).Read().Take(1).ToArray(),
+                    coverage = PathCoverage
+                }),
                 "list"         => AgentResult(operation, AgentList(directory)),
                 "history"      => AgentResult(operation, AgentHistory(directory)),
                 "probe" or "rank" => await AgentMeasureRoutesAsync(operation, directory),

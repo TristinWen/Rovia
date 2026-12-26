@@ -240,3 +240,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R10 · Document TCP evidence coverage and task event retention.
 - R12/R13/R14 · Validate local project aliases and preview scoped Codex launch options. Generate quoted PowerShell commands without auto-launching project code.
 - R11 · Review route evidence and manage preferences and history in the desktop task center.
+- R15 · Advertise task and workspace options in CLI capabilities and help. Expose bounded live observations and the last timeline through passive MCP calls.

@@ -195,5 +195,5 @@ Open **Network tools → Privacy & timing** or use the commands below.
 
 Set the local MCP executable to Rovia's CLI and pass
 `["mcp", "--stdio"]`. The [JSON and MCP reference](AGENT-API.md) documents
-four read-only tools for capabilities, status, route listing and history.
+six read-only tools for capabilities, status, route listing, history, live task paths and the latest task timeline.
 MCP cannot start tasks, import routes, run probes or change Windows settings.

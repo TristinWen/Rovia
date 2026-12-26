@@ -724,18 +724,30 @@ internal static partial class RoviaCli
           rovia diagnose --target <alias> [--profile <id>] [--stream] --json
           rovia apps list|set <name.exe> proxy|direct|block|remove <name.exe> [--dry-run] --json
           rovia guard enable|disable|status <absolute.exe> [--dry-run|--confirm] --json
+          rovia doctor [--app codex|git|npm|pip|nuget] [--explain] --json
+          rovia doctor --fix|--restore --dry-run|--apply --json
+          rovia check --workspace <folder>|--template --json
+          rovia memory [off|observe|prefer|--workload <name>] --json
+          rovia paths [--session <id>] --json
+          rovia incident last|list|show <id>|clear --json
           rovia sessions [--cleanup] --json
           rovia status|disconnect --session <id> [--wait] --json
           rovia workloads [show <name>] --json
           rovia receipts [--replay <id> --workload <name>|--clear --confirm] --json
           rovia rules list|show [name]|preset global|bypass-cn|use <name>|delete <name>|reset --json
           rovia rules convert|check|save|apply --stdin --json
+          rovia rules explain --domain <host> [--profile <name>] --json
+          rovia rules lint|diff --profile <name> --json
+          rovia rules test --stdin --json
+          rovia rules snapshot|snapshots|restore <id> --json
+          rovia run --profile <primary> [--standby <backup>] [--policy <name>] [--duration-ms <ms>] [--no-receipt] -- <program>
+          rovia preflight --profile auto --workspace <folder> [--deny-direct] [--dry-run] --json
           rovia preflight (--system | --active | --profile <id|alias|auto>) --workload <name> [--dry-run] [--no-receipt] --json
           rovia run (--system | --active | --profile <id|alias|auto>) [--workload <name> [--no-receipt]] [--dry-run --json] -- <program> [args]
           rovia <command> --json
           rovia connect <node-id> --dry-run --json
           rovia disconnect --wait --json
-          rovia import --stdin | <share-link>  (VLESS, Trojan, VMess, Shadowsocks)
+          rovia import --stdin | <share-link>  (VLESS, Trojan, VMess, Shadowsocks, HY2, TUIC v5)
           rovia list
           rovia remove <node-id>
           rovia subscription-add <name> --stdin | <url>

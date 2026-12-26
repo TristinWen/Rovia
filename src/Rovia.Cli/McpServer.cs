@@ -11,7 +11,9 @@ internal static partial class RoviaCli
         new("rovia_status", "status", "Read the global host status and the latest measurements without starting a test."),
         new("rovia_list", "list", "List opaque route handles, protocols and backend families."),
         new("rovia_history", "history", "Read up to twenty recent route changes and twenty saved health samples."),
-        new("rovia_capabilities", "capabilities", "Describe CLI capabilities and the smaller read-only MCP tool set.")
+        new("rovia_capabilities", "capabilities", "Describe CLI capabilities and the smaller read-only MCP tool set."),
+        new("rovia_paths", "paths", "Read live TCP observations for local task sessions. Matching a listener is partial evidence."),
+        new("rovia_incident", "incident", "Read the most recent recorded task timeline. No command or destination is included.")
     ];
 
     private static async Task<int> RunMcpAsync(string[] args)

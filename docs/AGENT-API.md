@@ -84,6 +84,8 @@ JSON-RPC on its standard streams. It opens no TCP listener. Use
 | --- | --- |
 | `rovia_status` | Shared host status and existing measurements |
 | `rovia_list` | Redacted route catalog |
+| `rovia_paths` | Up to 32 active sessions with partial TCP path observations |
+| `rovia_incident` | Latest local session timeline with bounded events |
 | `rovia_history` | Recent bounded health and switch history |
 | `rovia_capabilities` | CLI capabilities and the separate MCP allowlist |
 
