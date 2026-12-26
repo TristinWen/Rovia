@@ -33,6 +33,13 @@ public sealed class HttpEgressProbe : IEgressProbe
             using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutSource.Token);
             stopwatch.Stop();
             bool success = response.IsSuccessStatusCode;
+            if (success)
+            {
+                // A queued response can beat a delayed cancellation callback after a stall.
+                cancellationToken.ThrowIfCancellationRequested();
+                if (timeoutSource.IsCancellationRequested || (_timeout != Timeout.InfiniteTimeSpan && stopwatch.Elapsed >= _timeout))
+                    return Failure(target, stopwatch.Elapsed, EgressFailureKind.Timeout, "The proxy request timed out.");
+            }
             return new(success, target, stopwatch.Elapsed, (int)response.StatusCode,
                 success ? EgressFailureKind.None : ClassifyStatus(response.StatusCode),
                 success ? "Proxy egress is reachable." : $"The target returned HTTP {(int)response.StatusCode}.");

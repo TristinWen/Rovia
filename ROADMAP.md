@@ -266,3 +266,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.1 · Set the R15.1 release version in one place and derive the archive and quick start labels. Check the desktop and both CLI versions before writing the package and SHA-256 file.
 - R15.1 · Finish certificate verification before allowing up to eight slow native closes to drain asynchronously. Wait up to 400 ms for normal shutdown and apply backpressure when the drain limit is reached.
 - R15.1 · Separate the thirty-minute baseline from the shorter patch and Codex checks. Report resource samples, fault recovery and routing gains with the limits of local leak tests.
+- R15.2 · Reject late HTTP successes after cancellation or timeout and preserve unsuccessful response classifications.
