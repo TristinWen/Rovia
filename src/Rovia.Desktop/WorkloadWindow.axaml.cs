@@ -179,6 +179,7 @@ public partial class WorkloadWindow : Window
         "passed" => Pick("Passed", "验收通过"),
         "completed" => Pick("Completed", "任务完成"),
         "child-error" => Pick("Client error", "程序异常退出"),
+        "cancelled" => Pick("Cancelled", "已取消"),
         "interrupted" => Pick("Interrupted", "任务中断"),
         "rejected" => Pick("Rejected", "验收未通过"),
         _ => Pick("Unavailable", "不可用")

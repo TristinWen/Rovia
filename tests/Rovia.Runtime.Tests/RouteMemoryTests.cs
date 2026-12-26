@@ -5,6 +5,21 @@ namespace Rovia.Runtime.Tests;
 public class RouteMemoryTests
 {
     [Fact]
+    public void CancelledTasksCannotQualifyOrPenalizeARoute()
+    {
+        var now = DateTimeOffset.UtcNow;
+        WorkloadReceipt Row(string outcome) => new(Guid.NewGuid().ToString("N"), now, "target", outcome,
+            [new(1000, null)], [new([new(new(0, 420, null, "ok"), "pass")])]) { Routes = ["route"] };
+        WorkloadPlan plan = new(1, [new("model", 500)]);
+        var rows = new[] { Row("completed"), Row("interrupted"), Row("cancelled") };
+        var route = Assert.Single(RouteMemory.Summarize(rows, plan, "target", now));
+        Assert.Equal(2, route.Samples);
+        Assert.Equal(1, route.Interrupted);
+        Assert.False(route.Qualified);
+        Assert.Equal(.5, route.Score);
+    }
+
+    [Fact]
     public void ReplaysThresholdsAndSeparatesProcessFromNetwork()
     {
         var now = DateTimeOffset.UtcNow;

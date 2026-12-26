@@ -247,3 +247,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15 · Describe local diagnosis, project declarations, evidence and standby costs. Document explicit recording controls and limits of proxy coverage.
 - R15 · Separate real task outcomes from TCP evidence and loopback experiments. Record test limits, promotion timing and measured process costs.
 - R15 · Keep validation feedback next to the action buttons. Fit long session commands within the default planner window.
+- R15.1 · Distinguish cancelled tasks on desktop and keep them out of route scores.

@@ -31,7 +31,8 @@ public static class RouteMemory
     public static RouteEvidence[] Summarize(IEnumerable<WorkloadReceipt> history, WorkloadPlan plan,
         string key, DateTimeOffset now, string? access = null)
     {
-        var rows = history.Where(r => r.TargetKey == key && r.Access == access && r.Routes != null && r.RecordedAt <= now &&
+        var rows = history.Where(r => r.Outcome != "cancelled" &&
+            r.TargetKey == key && r.Access == access && r.Routes != null && r.RecordedAt <= now &&
             now - r.RecordedAt <= TimeSpan.FromDays(30)).SelectMany(r => r.Replay(plan, key).Select((trial, i) =>
                 new { Route = r.Routes![i], Trial = trial, Weight = Math.Pow(.5, (now - r.RecordedAt).TotalDays / 7),
                     Outcome = r.Trials[i].Passed ? r.Outcome : "rejected" }));

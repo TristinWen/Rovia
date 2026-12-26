@@ -43,6 +43,15 @@ public sealed class WorkloadHistoryTests : IDisposable
     }
 
     [Fact]
+    public void CancellationMayHappenDuringProbesOrAfterLaunch()
+    {
+        Assert.Empty(ReadReceipt("cancelled").Trials);
+        Assert.False(ReadReceipt("cancelled", Trial(false)).Trials[0].Passed);
+        Assert.True(ReadReceipt("cancelled", Trial(true)).Trials[0].Passed);
+        Assert.Throws<InvalidDataException>(() => ReadReceipt("cancelled", Trial(true), Trial(false)));
+    }
+
+    [Fact]
     public void RejectionRequiresFailedTrialsAndAQualifiedRouteStopsFurtherTrials()
     {
         Assert.Throws<InvalidDataException>(() => ReadReceipt("rejected"));

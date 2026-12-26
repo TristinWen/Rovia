@@ -79,8 +79,8 @@ public sealed class WorkloadHistory(string directory)
         {
             "passed" or "completed" or "child-error" or "interrupted" => passed,
             "rejected" => r.Trials.Length > 0 && !passed,
-            // A launcher can fail before sampling or after qualification but before the child starts.
-            "unavailable" => true,
+            // A cancellation can occur at any point, even before the first sample.
+            "unavailable" or "cancelled" => true,
             _ => false
         };
     }
