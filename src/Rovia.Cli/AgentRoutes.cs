@@ -91,8 +91,13 @@ internal static partial class RoviaCli
 
     private const string TunAdministrationMessage =
         "Windows TUN requires administrator rights. Run Rovia as administrator or choose system-proxy mode.";
-    private static bool TunModeRequested =>
-        Environment.GetEnvironmentVariable("ROVIA_MODE")?.Equals("tun", StringComparison.OrdinalIgnoreCase) == true;
+    private static string HostMode => Environment.GetEnvironmentVariable("ROVIA_MODE")?.ToLowerInvariant() switch
+    {
+        "tun" => "tun",
+        "tun-proxy" => "tun-proxy",
+        _ => "system-proxy"
+    };
+    private static bool TunModeRequested => HostMode is "tun" or "tun-proxy";
 
     private static async Task<AgentReply> AgentConnectAsync(string operation, string directory, string? nodeId, bool dryRun, bool stable)
     {
@@ -130,9 +135,9 @@ internal static partial class RoviaCli
             {
                 routePolicy = automatic ? stable || StableMode ? "stable" : "adaptive" : "manual",
                 dryRun = true, automatic, customRules, nodeId = AgentNodeId(selected?.Id),
-                trafficMode = tun ? "tun" : "system-proxy",
+                trafficMode = HostMode,
                 requiresAdministrator, isAdministrator, privilegesReady,
-                changesSystemProxy = !tun && OperatingSystem.IsWindows(), changesRoutes = tun,
+                changesSystemProxy = HostMode != "tun" && OperatingSystem.IsWindows(), changesRoutes = tun,
                 egressChecked = false
             }, state: "planned");
 

@@ -350,7 +350,7 @@ internal static partial class RoviaCli
         string historyPath  = Path.Combine(dataDirectory, "route-history.json");
         string snapshotPath = Path.Combine(dataDirectory, "system-proxy.json");
         string pipeName     = $"rovia-{Environment.UserName}";
-        string trafficMode  = requestedOptions.Mode == SingBoxConnectionMode.Tun ? "tun" : "system-proxy";
+        string trafficMode  = HostMode;
         string connected    = $"{verification.Message} Fastest response: {egress.Target.Host} in {egress.Duration.TotalMilliseconds:0} ms.";
         string? backendExit = null;
         using HttpProxyPerformanceProbe performanceProbe = new();
@@ -405,7 +405,7 @@ internal static partial class RoviaCli
             if (requestedOptions.Mode == SingBoxConnectionMode.SystemProxy)
                 await startup.RequestActivationAsync();
             startup.CheckDeadline();
-            using IDisposable? proxyLease = OperatingSystem.IsWindows() && requestedOptions.Mode == SingBoxConnectionMode.SystemProxy
+            using IDisposable? proxyLease = OperatingSystem.IsWindows() && trafficMode != "tun"
                 ? SystemProxyLease.Activate(new WindowsSystemProxySettings(), snapshotPath, $"127.0.0.1:{requestedOptions.ListenPort}")
                 : null;
             session.PublishRoute(node, status, connected);
@@ -692,7 +692,7 @@ internal static partial class RoviaCli
             ExecutablePath   = singBoxPath ?? Environment.GetEnvironmentVariable("ROVIA_SING_BOX") ?? "sing-box",
             WorkingDirectory = Path.Combine(dataDirectory, "runtime"),
             ListenPort       = int.TryParse(Environment.GetEnvironmentVariable("ROVIA_LISTEN_PORT"), out int port) ? port : 2080,
-            Mode             = Environment.GetEnvironmentVariable("ROVIA_MODE")?.Equals("tun", StringComparison.OrdinalIgnoreCase) == true
+            Mode             = TunModeRequested
                 ? SingBoxConnectionMode.Tun : SingBoxConnectionMode.SystemProxy,
             RoutingRules     = new ApplicationRouteStore(dataDirectory).Merge(routing.Rules.Where(r => r.Enabled).ToArray()),
             HasRoutingFile   = File.Exists(Path.Combine(dataDirectory, "routing.json")),

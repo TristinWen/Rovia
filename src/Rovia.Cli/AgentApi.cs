@@ -108,6 +108,7 @@ internal static partial class RoviaCli
         {
             new { backend = "sing-box", trafficMode = "system-proxy", customRouting = true },
             new { backend = "sing-box", trafficMode = "tun", customRouting = true },
+            new { backend = "sing-box", trafficMode = "tun-proxy", customRouting = true },
             new { backend = "xray", trafficMode = "system-proxy", customRouting = false }
         },
         externalRequests = new[] { "preflight", "rank", "probe", "diagnose", "speed-test", "connect", "connect-auto", "privacy --test", "run", "subscription-add" }

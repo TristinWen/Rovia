@@ -43,7 +43,7 @@ public static class DiagnosticExporter
         {
             state.IsRunning, state.StartedAt, state.UpdatedAt, state.FailoverState,
             state.ProxyLatencyMs, state.DownloadMbps, state.PerformanceAt,
-            Mode = state.TrafficMode is "system-proxy" or "tun" ? state.TrafficMode : "unknown",
+            Mode = state.TrafficMode is "system-proxy" or "tun" or "tun-proxy" ? state.TrafficMode : "unknown",
             Backend = state.BackendName is "sing-box" or "Xray" ? state.BackendName : "unknown"
         }));
     }

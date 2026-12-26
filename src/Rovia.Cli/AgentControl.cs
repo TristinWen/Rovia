@@ -31,7 +31,7 @@ internal static partial class RoviaCli
             return AgentResult(operation, new { isRunning = false }, state: "stopped");
 
         string backend = state.BackendName switch { "sing-box" => "sing-box", "Xray" or "xray" => "xray", _ => "unknown" };
-        string mode = state.TrafficMode is "tun" or "system-proxy" ? state.TrafficMode : "unknown";
+        string mode = state.TrafficMode is "tun" or "tun-proxy" or "system-proxy" ? state.TrafficMode : "unknown";
         return AgentResult(operation, new
         {
             isRunning = true,
@@ -40,7 +40,7 @@ internal static partial class RoviaCli
             nodeId = AgentNodeId(state.NodeId),
             backend,
             trafficMode = mode,
-            coverage = mode switch { "system-proxy" => "proxy-aware-clients", "tun" => "tun-unverified", _ => "unknown" },
+            coverage = mode switch { "system-proxy" => "proxy-aware-clients", "tun" or "tun-proxy" => "tun-unverified", _ => "unknown" },
             dnsPolicy = backend == "xray" ? "backend-default" : state.ProxyRemoteDns switch
             {
                 true => "remote-via-proxy",

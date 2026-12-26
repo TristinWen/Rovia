@@ -277,3 +277,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.2 · Document fast and low-traffic launch commands and the additional HTTPS checks. Distinguish route promotion from application recovery and describe when connections close.
 - R15.2 · Identify fast failover builds as version 15.2.0 across the desktop and CLI. Update the portable archive and integrity check examples without replacing R15.1.
 - R15.2 · Compare route cutover, fresh HTTPS and verified Codex responses on the same workload. Document the packet loss boundary, short interruption checks and limits of automatic recovery.
+- R15.3 · Keep the configured loopback port available to applications that pin their proxy. Request TUN activation once and acquire the system proxy lease only after egress verification.

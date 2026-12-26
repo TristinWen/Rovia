@@ -32,7 +32,7 @@ internal static partial class RoviaCli
         if (!system)
         {
             host = await DiagnosticStateAsync(directory).WaitAsync(token);
-            if (host is not { TrafficMode: "system-proxy", LocalEndpoint: not null })
+            if (host is not { TrafficMode: "system-proxy" or "tun-proxy", LocalEndpoint: not null })
                 throw new TaskRouteException("not_connected");
             if (!RuntimeStateStore.HasLiveBackend(host)) throw new TaskRouteException("route_changed");
         }

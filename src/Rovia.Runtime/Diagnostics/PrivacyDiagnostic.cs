@@ -36,7 +36,7 @@ public sealed class PrivacyDiagnostic(PrivacyCheckSettings settings)
     {
         cancellationToken.ThrowIfCancellationRequested();
         bool connected = DiagnosticHttp.IsProxy(proxy);
-        string trafficMode = !connected ? "disconnected" : mode is "tun" or "system-proxy" ? mode : "unknown";
+        string trafficMode = !connected ? "disconnected" : mode is "tun" or "tun-proxy" or "system-proxy" ? mode : "unknown";
         (string Path, Uri? Target)[] paths =
             [("dns", settings.Dns), ("ipv4", settings.Ipv4), ("ipv6", settings.Ipv6), ("udp", settings.Udp), ("quic", settings.Quic)];
         var results = await Task.WhenAll(paths.Select(item => CheckAsync(item.Path, item.Target)));
