@@ -68,6 +68,13 @@ public sealed class RuleProfiles(string directory)
         if (activate) new JsonRoutingConfigurationStore(active).Write(config);
     }
 
+    // Include application overrides after the editor rows. Disabled rows retain their original row numbers.
+    public RoutingConfiguration AnalysisPolicy(RoutingConfiguration policy)
+    {
+        Validate(policy);
+        return policy with { Rules = new ApplicationRouteStore(directory).Merge(policy.Rules) };
+    }
+
     public void Remove(string name) => File.Delete(FileFor(name));
     public void Reset() => File.Delete(active);
 
