@@ -1,5 +1,11 @@
 # Rovia
 
+[Windows R15 guide · 中文](docs/R15.md) · [Route lab](docs/ROUTE-LAB.md) · [Task observations](docs/TASK-OBSERVATIONS.md) · [Release checks](docs/RELEASE.md)
+
+Start with **Doctor** to inspect local proxy settings. Open **Task center** to plan a session,
+review TCP evidence or enable local route memory. Run `rovia check --workspace . --json` to
+inspect a project without launching a program or probing its services.
+
 Rovia is a Windows proxy router for AI and developer workflows. A coding
 assistant can depend on a model stream, a code host and a package index at
 the same time. [Task readiness](docs/TASK-READINESS.md) checks the full set

@@ -23,7 +23,7 @@ use the same parsers. Percent-encode reserved characters in credentials.
   Pin verification requires platform QUIC support and a reachable first port.
   A certificate change between the two connections using the same public
   key is indistinguishable to the second check.
-- If Windows closes TUIC before the certificate callback, Rovia can
+- If Windows closes a pinned TUIC or HY2 handshake before the certificate callback, Rovia can
   retry certificate retrieval using OpenSSL with `s_client -quic`.
   Install Git for Windows with a compatible OpenSSL build or set
   `ROVIA_OPENSSL` to the absolute path of a trusted openssl.exe.
