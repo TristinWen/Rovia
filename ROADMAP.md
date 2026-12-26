@@ -255,3 +255,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.1 · Report prolonged gaps even when the TCP sampler repeatedly returns no data.
 - R15.1 · Exercise local proxy disconnects, opt-out, IPv4, IPv6, DNS and QUIC with loopback canaries.
 - R15.1 · Recheck the first miss after two seconds while keeping healthy probes thirty seconds apart. Require two failures and a fresh standby verification, then restore the normal cadence.
+- R15.1 · Use the recent P95 of the slowest service to distinguish consistently reliable routes with a clear latency difference.

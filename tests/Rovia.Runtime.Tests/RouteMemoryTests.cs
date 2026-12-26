@@ -9,6 +9,65 @@ public class RouteMemoryTests
             [new([new(new(0, first, gap, "ok"), "pass")])]) { Routes = [route] };
 
     [Fact]
+    public void ClearLatencyWinCanBreakTheFeedbackLoopWithoutMovingUnknownOrMixedSlots()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var rows = Enumerable.Range(0, 10).Select(_ => Sample(now, "slow", 900))
+            .Concat(Enumerable.Range(0, 3).Select(_ => Sample(now, "fast", 100)))
+            .Concat(Enumerable.Range(0, 9).Select(_ => Sample(now, "mixed", 100)))
+            .Append(Sample(now, "mixed", 1900))
+            .Append(Sample(now.AddDays(-8), "fast", 950))
+            .Append(Sample(now, "cold", 10));
+        var evidence = RouteMemory.Summarize(rows, new(1, [new("model", 1000)]), "target", now);
+        Assert.Equal(new[] { "slow", "mixed", "fast", "cold" }, evidence.Select(e => e.Route));
+        var fast = evidence.Single(e => e.Route == "fast");
+        Assert.Equal(950, fast.P95FirstByteMs);
+        Assert.Equal(100, fast.RecentP95SlowestMs);
+        Assert.True(fast.LatencyQualified);
+        string[] input = ["slow", "mixed", "fast"];
+        Assert.Equal(new[] { "fast", "mixed", "slow" }, RouteMemory.Prefer(input, evidence, id => id));
+        Assert.Equal(new[] { "slow", "mixed", "fast" }, input);
+        Assert.Equal(new[] { "fast", "cold", "slow" },
+            RouteMemory.Prefer(new[] { "slow", "cold", "fast" }, evidence, id => id));
+        Assert.Equal(new[] { "unknown", "slow", "mixed" },
+            RouteMemory.Prefer(new[] { "unknown", "mixed", "slow" }, evidence, id => id));
+    }
+
+    [Theory]
+    [InlineData(500, 401, "first")]
+    [InlineData(1000, 851, "first")]
+    [InlineData(500, 400, "second")]
+    [InlineData(1000, 850, "second")]
+    public void LatencyPreferenceRequiresBothAbsoluteAndRelativeImprovement(int first, int second, string expected)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var rows = Enumerable.Range(0, 3).Select(_ => Sample(now, "first", first))
+            .Concat(Enumerable.Range(0, 9).Select(_ => Sample(now, "second", second)));
+        var evidence = RouteMemory.Summarize(rows, new(1, [new("model", 1000)]), "target", now);
+        var ranked = RouteMemory.Prefer(new[] { "first", "second" }, evidence, id => id);
+        Assert.Equal(expected, ranked[0]);
+    }
+
+    [Fact]
+    public void LatencyPreferenceUsesWholeTrialsAndRequiresThreeRecentUninterruptedPasses()
+    {
+        var now = DateTimeOffset.UtcNow;
+        WorkloadReceipt TwoServices(int days = 0, string outcome = "passed") =>
+            Sample(now.AddDays(-days), "route", 100) with
+            {
+                Outcome = outcome,
+                Limits = [new(1000, null), new(1000, null)],
+                Trials = [new([new(new(0, 100, null, "ok"), "pass"), new(new(1, 700, null, "ok"), "pass")])]
+            };
+        RouteEvidence Evaluate(WorkloadReceipt third) => Assert.Single(RouteMemory.Summarize(
+            [TwoServices(), TwoServices(), third], new(1, [new("model", 1000), new("git", 1000)]), "target", now));
+        Assert.Equal(700, Evaluate(TwoServices()).RecentP95SlowestMs);
+        Assert.True(Evaluate(TwoServices()).LatencyQualified);
+        Assert.False(Evaluate(TwoServices(8)).LatencyQualified);
+        Assert.False(Evaluate(TwoServices(outcome: "interrupted")).LatencyQualified);
+    }
+
+    [Fact]
     public void NeverTurnsAnUnmeasuredStreamIntoAFailureOrMixesProbeModes()
     {
         var now = DateTimeOffset.UtcNow;

@@ -49,7 +49,8 @@ public sealed class RouteMemoryWindowTests
         bool confirmed = false, cleared = false;
         string mode = "off";
         RouteEvidence[] evidence = [
-            new("route_1234567890abcdef12345678", 5, 4, 1, 3, 510, 120, .690, true),
+            new("route_1234567890abcdef12345678", 5, 4, 1, 3, 510, 120, .690, true)
+                { EffectiveWeight = 4.2, RecentSamples = 4, RecentP95SlowestMs = 480 },
             new("route_abcdef1234567890abcdef12", 2, 1, 0, 0, 780, null, .445, false)
         ];
         RouteMemoryWindow window = new("unused", (_, args) =>
@@ -77,6 +78,7 @@ public sealed class RouteMemoryWindowTests
             var first = Assert.IsType<RouteMemoryWindow.Item>(window.Rows.Items[0]);
             Assert.Equal("510", first.First);
             Assert.Equal("4 / 5", first.PassRatio);
+            Assert.Contains("480", first.Details);
             Assert.NotEqual(first.Confidence, Assert.IsType<RouteMemoryWindow.Item>(window.Rows.Items[1]).Confidence);
             window.Plans.SelectedIndex = 1;
             Assert.Equal("memory --workload building --json", calls.Last());

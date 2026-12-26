@@ -43,12 +43,9 @@ internal static partial class RoviaCli
             request.Gate == null || nodes.Length < 2) return nodes;
         try
         {
-            var scores = RouteMemory.Summarize(new WorkloadHistory(directory).Read(), request.Plan!,
-                request.Gate.TargetKey, DateTimeOffset.UtcNow, request.Access).Where(x => x.Qualified).ToDictionary(x => x.Route, x => x.Score);
-            // Reorder measured slots only. Preserve the online shortlist and positions of unmeasured routes.
-            var known = nodes.Where(n => scores.ContainsKey(AgentNodeId(n.Id)!)).ToArray();
-            var ordered = new Queue<ProxyNode>(known.OrderByDescending(n => scores[AgentNodeId(n.Id)!]));
-            return nodes.Select(n => scores.ContainsKey(AgentNodeId(n.Id)!) ? ordered.Dequeue() : n).ToArray();
+            var evidence = RouteMemory.Summarize(new WorkloadHistory(directory).Read(), request.Plan!,
+                request.Gate.TargetKey, DateTimeOffset.UtcNow, request.Access);
+            return RouteMemory.Prefer(nodes, evidence, n => AgentNodeId(n.Id));
         }
         catch (Exception ex) when (IsDiagnosticConfigFailure(ex) || ex is InvalidDataException)
         { return nodes; }

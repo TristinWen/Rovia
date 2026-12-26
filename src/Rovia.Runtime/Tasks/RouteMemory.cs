@@ -8,6 +8,9 @@ public sealed record RouteEvidence(string Route, int Samples, int Passed, int In
 {
     public int RecentSamples { get; init; }
     public double EffectiveWeight { get; init; }
+    public int? RecentP95SlowestMs { get; init; }
+    public bool LatencyQualified => Qualified && Samples == Passed && Interrupted == 0 &&
+        RecentSamples >= 3 && RecentP95SlowestMs.HasValue;
 }
 
 public static class RouteMemory
@@ -51,18 +54,55 @@ public static class RouteMemory
         {
             var samples = g.SelectMany(row => row.Trial.Checks.Select(c => c.Sample))
                 .Where(s => s.Status is "ok" or "sample-limit").ToArray();
-            var times = samples.Select(s => s.FirstByteMs).OfType<int>().Order().ToArray();
+            var recentTimes = g.Where(row => row.Recent && row.Trial.Checks.All(c => c.Sample.Status is "ok" or "sample-limit"))
+                .Select(row => row.Trial.Checks.Max(c => c.Sample.FirstByteMs));
             double weight = g.Sum(row => row.Weight);
             int recent = g.Count(row => row.Recent);
             double good = g.Where(row => row.Trial.Passed && row.Outcome != "interrupted").Sum(row => row.Weight);
             return new RouteEvidence(g.Key, g.Count(), g.Count(x => x.Trial.Passed),
                 g.Count(x => x.Outcome == "interrupted"), g.Count(x => x.Outcome == "completed"),
-                times.Length == 0 ? null : times[(int)Math.Ceiling(times.Length * .95) - 1],
+                P95(samples.Select(s => s.FirstByteMs)),
                 samples.Max(s => s.MaxGapMs), Math.Round((good + 2) / (weight + 4), 3), weight >= 2 && g.Count() >= 3 && recent > 0)
             {
                 RecentSamples = recent,
+                RecentP95SlowestMs = P95(recentTimes),
                 EffectiveWeight = weight
             };
         }).OrderByDescending(x => x.Qualified).ThenByDescending(x => x.Score).ToArray();
+    }
+
+    private static int? P95(IEnumerable<int?> times)
+    {
+        var sorted = times.OfType<int>().Order().ToArray();
+        return sorted.Length == 0 ? null : sorted[(int)Math.Ceiling(sorted.Length * .95) - 1];
+    }
+
+    /// <summary>Reorder measured slots only. Never add a candidate or authorize a launch.</summary>
+    public static T[] Prefer<T>(T[] candidates, IEnumerable<RouteEvidence> evidence, Func<T, string?> handle)
+    {
+        var byRoute = evidence.Where(x => x.Qualified).ToDictionary(x => x.Route);
+        var known = candidates.Select((node, index) => (Node: node, Index: index, Id: handle(node)))
+            .Where(x => x.Id != null && byRoute.ContainsKey(x.Id))
+            .Select(x => (x.Node, x.Index, Evidence: byRoute[x.Id!])).ToArray();
+        var ranked = known.OrderByDescending(x => x.Evidence.Score).ToArray();
+        // More observations alone raise the smoothed score of a perfect route. Keep the
+        // score positions of other routes, but seed perfect ones in original shortlist order.
+        // Use adjacent promotions because "close enough" is not a transitive sort comparison.
+        var clean = known.Where(x => x.Evidence.LatencyQualified).ToArray();
+        for (int i = 1; i < clean.Length; i++)
+        {
+            for (int j = i; j > 0; j--)
+            {
+                int before = clean[j - 1].Evidence.RecentP95SlowestMs!.Value;
+                int after = clean[j].Evidence.RecentP95SlowestMs!.Value;
+                if (before - after < 100 || 100L * after > 85L * before) break;
+                (clean[j - 1], clean[j]) = (clean[j], clean[j - 1]);
+            }
+        }
+        var result = candidates.ToArray();
+        int next = 0;
+        for (int i = 0; i < ranked.Length; i++)
+            result[known[i].Index] = ranked[i].Evidence.LatencyQualified ? clean[next++].Node : ranked[i].Node;
+        return result;
     }
 }

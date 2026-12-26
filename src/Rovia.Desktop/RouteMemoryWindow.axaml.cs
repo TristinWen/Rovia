@@ -19,7 +19,7 @@ public partial class RouteMemoryWindow : Window
     private bool _busy;
 
     internal sealed record Item(string Id, string Route, string PassRatio, string First, string Gap, int Stops,
-        string Score, string Confidence, IBrush Accent);
+        string Score, string Confidence, IBrush Accent, string Details);
 
     public RouteMemoryWindow() : this(DesktopRuntime.DataDirectory) { }
 
@@ -53,6 +53,13 @@ public partial class RouteMemoryWindow : Window
         Closed += (_, _) => _closed.Cancel();
     }
 
+    private static string Details(RouteEvidence e)
+    {
+        string latency = e.RecentP95SlowestMs?.ToString() ?? "—";
+        return Pick($"Weight ≥ {Math.Floor(e.EffectiveWeight * 100) / 100:0.00} · 7 days: {e.RecentSamples} trials · Slowest service P95: {latency} ms",
+            $"有效权重 ≥ {Math.Floor(e.EffectiveWeight * 100) / 100:0.00} · 近 7 天 {e.RecentSamples} 次采样 · 最慢服务首字节 P95 为 {latency} 毫秒");
+    }
+
     private void DescribeMode()
     {
         SaveMode.IsEnabled = _current >= 0 && Mode.SelectedIndex >= 0 && Mode.SelectedIndex != _current;
@@ -62,8 +69,8 @@ public partial class RouteMemoryWindow : Window
                 "新回执不再关联线路 ID。已有记录会保留，可单独清空。"),
             1 => Pick("Attach local route IDs to workload receipts without changing automatic route order.",
                 "在本地任务回执中记录线路 ID，保持现有自动选路顺序。"),
-            2 => Pick("Record route IDs and reorder eligible automatic workload candidates by local scores.",
-                "记录线路 ID。自动验收时，按本地评分调整样本充足的候选线路顺序。"),
+            2 => Pick("Rank by local scores. Among uninterrupted passes, prefer a recent P95 at least 100 ms and 15% faster.",
+                "按本地评分调整自动选路。全通过且无中断时，近期 P95 至少快 100 毫秒且降幅达到 15% 才优先。"),
             _ => ""
         };
     }
@@ -127,7 +134,7 @@ public partial class RouteMemoryWindow : Window
                 Rows.ItemsSource = evidence.Select(e => new Item(e.Route[6..16], e.Route, $"{e.Passed} / {e.Samples}",
                     e.P95FirstByteMs?.ToString() ?? "—", e.MaxGapMs?.ToString() ?? "—", e.Interrupted, e.Score.ToString("0.000"),
                     e.Qualified ? Pick("Eligible", "样本充足") : Pick("Limited", "样本不足"),
-                    Brush.Parse(e.Qualified ? "#68E3B2" : "#FFC082"))).ToArray();
+                    Brush.Parse(e.Qualified ? "#68E3B2" : "#FFC082"), Details(e))).ToArray();
                 if (evidence.Length == 0)
                     Empty.Text = Pick("No matching samples. Enable observation and test a private route with this workload.",
                         "暂无匹配样本。请启用观察模式，并用当前任务清单验收独立线路。");

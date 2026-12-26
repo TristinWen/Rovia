@@ -40,7 +40,7 @@
                 <TextBlock Grid.Column="3" Text="{Binding Gap}"/>
                 <TextBlock Grid.Column="4" Text="{Binding Stops}"/>
                 <TextBlock Grid.Column="5" Text="{Binding Score}"/>
-                <TextBlock Grid.Column="6" Text="{Binding Confidence}" Foreground="{Binding Accent}"/>
+                <TextBlock Grid.Column="6" Text="{Binding Confidence}" Foreground="{Binding Accent}" ToolTip.Tip="{Binding Details}"/>
               </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>
