@@ -8,12 +8,18 @@ namespace Rovia.Backends.SingBox;
 /// <summary>Converts unified proxy nodes into deterministic sing-box configuration.</summary>
 public sealed class SingBoxConfigBuilder
 {
+    public TransportProbe? LaunchProbe { get; init; }
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public string Build(ProxyNode node, SingBoxOptions options) => Build(node, options, null);
 
-    public async Task<string> BuildVerifiedAsync(ProxyNode node, SingBoxOptions options, CancellationToken cancellationToken) =>
-        Build(node, options, await QuicCertificate.ResolveAsync(node, cancellationToken));
+    public async Task<string> BuildVerifiedAsync(ProxyNode node, SingBoxOptions options, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        // The transport still has to present this verified public key on its own connection.
+        var key = LaunchProbe?.TakePin(node) ?? await QuicCertificate.ResolveAsync(node, cancellationToken);
+        return Build(node, options, key);
+    }
 
     internal string Build(ProxyNode node, SingBoxOptions options, string? key)
     {

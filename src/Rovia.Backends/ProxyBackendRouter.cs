@@ -13,6 +13,7 @@ public sealed class ProxyBackendRouter(
     Action<string, string>? liveLog = null) : IProxyBackend
 {
     private IProxyBackend? _active;
+    public TransportProbe? LaunchProbe { get; init; }
 
     public BackendCapabilities Capabilities { get; } = new(true, true, true, false,
         new HashSet<ProxyProtocol> { ProxyProtocol.Vless, ProxyProtocol.Vmess, ProxyProtocol.Trojan, ProxyProtocol.Shadowsocks, ProxyProtocol.Tuic, ProxyProtocol.Hysteria2 });
@@ -64,6 +65,6 @@ public sealed class ProxyBackendRouter(
             return new XrayBackend(xrayOptions with { ExecutablePath = executable }, new XrayConfigBuilder(), liveLog: liveLog);
         }
         string singBox = await new SingBoxProvisioner().EnsureAsync(dataDirectory, cancellationToken);
-        return new SingBoxBackend(singBoxOptions with { ExecutablePath = singBox }, new SingBoxConfigBuilder(), liveLog);
+        return new SingBoxBackend(singBoxOptions with { ExecutablePath = singBox }, new SingBoxConfigBuilder { LaunchProbe = LaunchProbe }, liveLog);
     }
 }

@@ -259,3 +259,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.1 · Recognize the approval flag while requiring explicit JSON output for event capture. Explain separate Codex processes, standby recovery and the limits of noninteractive approval.
 - R15.1 · Pool process tree rows and retain fresh process identity checks on every sample.
 - R15.1 · Reuse dual-stack TCP buffers with bounded reads and clear them before returning to the pool.
+- R15.1 · Hand the verified public key to the exact node once within eight seconds of ranking. Keep sing-box pin enforcement and test a closed QUIC listener, changed profiles and repeat launches.

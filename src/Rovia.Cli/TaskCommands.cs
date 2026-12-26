@@ -160,19 +160,20 @@ internal static partial class RoviaCli
                         Ready, () => launched = true));
                 else
                 {
+                    var probe = launch.Automatic ? TransportProbe.ForLaunch() : null;
                     ProxyBackendRouter CreateTaskBackend(int port) => new(dataDirectory,
                         routing with
                         {
                             ListenAddress = "127.0.0.1", ListenPort = port, WorkingDirectory = directory,
                             Mode = SingBoxConnectionMode.SystemProxy, LogLevel = "error"
                         },
-                        new XrayOptions { ListenPort = port, WorkingDirectory = directory, LogLevel = "error" });
-                    if (launch.Automatic)
+                        new XrayOptions { ListenPort = port, WorkingDirectory = directory, LogLevel = "error" }) { LaunchProbe = probe };
+                    if (probe != null)
                     {
                         MemoryNodeRepository snapshot = new();
                         foreach (ProxyNode node in candidates)
                             snapshot.Add(node);
-                        await using AdaptiveRouteEngine engine = new(snapshot, new HealthMonitor(new TransportProbe()),
+                        await using AdaptiveRouteEngine engine = new(snapshot, new HealthMonitor(probe),
                             new RouteScorer(), new RouteSelector(), new FailoverEngine(), CreateTaskBackend(0), new RoutingPolicy());
                         candidates = (await engine.RankNodesAsync(startup.Token))
                             .Where(row => row.Health.State != NodeHealthState.Offline).Select(row => row.Node).ToArray();
