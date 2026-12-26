@@ -153,6 +153,12 @@ public partial class MainWindow : Window
         RenderStatus();
     }
 
+    private async void ActivityClicked(object? sender, RoutedEventArgs args) =>
+        await new ActivityWindow(_directory).ShowDialog(this);
+
+    private async void DoctorClicked(object? sender, RoutedEventArgs args) =>
+        await new DoctorWindow(_directory).ShowDialog(this);
+
     private async void ReadinessClicked(object? sender, RoutedEventArgs args) =>
         await new WorkloadWindow(_directory).ShowDialog(this);
 

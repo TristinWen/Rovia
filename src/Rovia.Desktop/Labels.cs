@@ -8,6 +8,8 @@ public static class Labels
     public static string Pick(string english, string chinese) =>
         CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? chinese : english;
 
+    public static string TaskCenter => Pick("Task center", "任务中心");
+    public static string Doctor => Pick("Doctor", "网络体检");
     public static string RuleProfilesTitle => Pick("Routing rules", "分流规则");
     public static string ControlCenter => Pick("Network tools", "网络工具");
     public static string Stable => Pick("Stable session", "长连接优先");

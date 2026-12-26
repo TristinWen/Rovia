@@ -1,0 +1,41 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Rovia.Desktop.ActivityWindow" Width="884" Height="640" MinWidth="760" MinHeight="510"
+        WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
+  <Grid Margin="24,22" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <StackPanel Spacing="4">
+        <TextBlock Text="ROVIA   /   ACTIVITY" FontSize="11" LetterSpacing="2" Foreground="#70DDEC"/>
+        <TextBlock Classes="title" FontSize="24" x:Name="Heading"/>
+      </StackPanel>
+      <Button Grid.Column="2" x:Name="Reload" VerticalAlignment="Center"/>
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="10">
+      <Border Classes="panel" Padding="16,12">
+        <StackPanel Spacing="4"><TextBlock x:Name="LiveLabel" Classes="subtle"/><TextBlock x:Name="Live" FontSize="24" Foreground="#7DE1BE" FontWeight="SemiBold"/></StackPanel>
+      </Border>
+      <Border Classes="panel" Grid.Column="1" Padding="16,12">
+        <StackPanel Spacing="4"><TextBlock x:Name="RecordedLabel" Classes="subtle"/><TextBlock x:Name="Recorded" FontSize="24" FontWeight="SemiBold"/></StackPanel>
+      </Border>
+      <Border Classes="panel" Grid.Column="2" Padding="16,12">
+        <StackPanel Spacing="4"><TextBlock x:Name="LostLabel" Classes="subtle"/><TextBlock x:Name="Lost" FontSize="24" Foreground="#FFC282" FontWeight="SemiBold"/></StackPanel>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="260,*" ColumnSpacing="12">
+      <Border Classes="panel" Padding="10">
+        <Grid RowDefinitions="*,Auto" RowSpacing="8">
+          <ListBox x:Name="Items" Background="Transparent" BorderThickness="0"/>
+          <Button x:Name="Clear" Grid.Row="1" HorizontalAlignment="Stretch" Classes="flat"/>
+        </Grid>
+      </Border>
+      <Border Classes="panel" Grid.Column="1" Padding="18">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+          <TextBlock x:Name="Verdict" FontSize="19" FontWeight="SemiBold" Foreground="#85DDF5" TextWrapping="Wrap"/>
+          <TextBlock Grid.Row="1" x:Name="Summary" TextWrapping="Wrap" LineHeight="22"/>
+          <ScrollViewer Grid.Row="2"><StackPanel x:Name="Timeline" Spacing="9"/></ScrollViewer>
+          <Button Grid.Row="3" x:Name="Stop" IsVisible="False" HorizontalAlignment="Right"/>
+        </Grid>
+      </Border>
+    </Grid>
+    <TextBlock Grid.Row="3" x:Name="Scope" Classes="subtle" TextWrapping="Wrap"/>
+  </Grid>
+</Window>

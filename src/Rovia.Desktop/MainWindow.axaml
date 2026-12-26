@@ -24,6 +24,10 @@
             <Path Grid.Column="2" x:Name="AutoCheck" Stroke="#78E7FF" StrokeThickness="2" Data="M1,8 L6,13 L16,2" Width="17" Height="16" VerticalAlignment="Center"/>
           </Grid>
         </Button>
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+          <Button Click="ActivityClicked" Content="{x:Static local:Labels.TaskCenter}" HorizontalAlignment="Stretch" Padding="5,9"/>
+          <Button Grid.Column="1" Click="DoctorClicked" Content="{x:Static local:Labels.Doctor}" HorizontalAlignment="Stretch" Padding="5,9"/>
+        </Grid>
         <Button Click="ReadinessClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="15,10">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
             <Path Data="M1,10 L5,10 L9,2 L13,17 L16,10 L21,10" Stroke="#83E8C0" StrokeThickness="2" Width="21" Height="20"/>
