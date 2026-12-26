@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.NetworkInformation;
 using Rovia.Runtime.Runtime;
 
 namespace Rovia.Runtime.Tasks;
@@ -13,11 +14,18 @@ public sealed class TaskSessionHost : IAsyncDisposable
     private TaskSessionInfo _current;
     private readonly Func<TaskRoute, TaskPathSample?>? _samplePath;
     private Task _collector = Task.CompletedTask;
+    private readonly List<TaskEvent> _events = [];
+    private readonly bool _recordHistory;
+    private readonly CancellationToken _lifetime;
+    private bool _watchNetwork;
+    private string? _outcome;
 
     public TaskSessionHost(TaskSessionStore store, string id, bool proxyDns, CancellationTokenSource lifetime,
-        Func<TaskRoute, TaskPathSample?>? samplePath = null)
+        Func<TaskRoute, TaskPathSample?>? samplePath = null, bool recordHistory = false)
     {
         _samplePath = samplePath;
+        _lifetime = lifetime.Token;
+        _recordHistory = recordHistory && Environment.GetEnvironmentVariable("ROVIA_NO_RECORD") != "1";
         _store = store;
         using Process owner = Process.GetCurrentProcess();
         _current = new(id, TaskProcess.Capture(owner), DateTimeOffset.UtcNow, proxyDns);
@@ -61,17 +69,73 @@ public sealed class TaskSessionHost : IAsyncDisposable
     {
         lock (_gate)
             _store.Save(_current = _current with { Route = route });
+        if (_recordHistory)
+        {
+            _events.Add(new(route.VerifiedAt, "route-ready"));
+            Note("child-started");
+            try
+            {
+                NetworkChange.NetworkAddressChanged += OnNetworkChange;
+                _watchNetwork = true;
+            }
+            catch (Exception) { /* The event feed is optional. */ }
+        }
         if (_samplePath != null && route.Child != null)
             _collector = Task.Run(() => CollectAsync(route, _control.Token));
+    }
+
+    public void Finish(int exitCode) => _outcome = exitCode == 0 ? "exit-zero" : "exit-error";
+    public void RouteLost() => _outcome = "route-lost";
+
+    private void OnNetworkChange(object? sender, EventArgs e) => Note("network-changed");
+
+    private void Note(string code)
+    {
+        if (!_recordHistory) return;
+        lock (_gate)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (_events.LastOrDefault() is { } prior && prior.Code == code && now - prior.At < TimeSpan.FromSeconds(2))
+                return;
+            // Retain launch evidence, the newest transitions and a slot for the terminal outcome.
+            if (_events.Count >= 47) _events.RemoveAt(2);
+            _events.Add(new(now, code));
+        }
+    }
+
+    private void Archive()
+    {
+        if (!_recordHistory || _current.Route is not { } route) return;
+        try
+        {
+            TaskIncident incident;
+            lock (_gate)
+            {
+                string mode = route.Backend == "external" ? "system" : route.Shared ? "shared" : "task";
+                string outcome = _outcome ?? (_lifetime.IsCancellationRequested ? "cancelled" : "interrupted");
+                var now = DateTimeOffset.UtcNow;
+                incident = new(_current.Id, _current.CreatedAt, now, mode, outcome, _current.Path ?? new(),
+                    [.. _events, new TaskEvent(now, outcome)]);
+            }
+            new TaskIncidentHistory(_store.DataDirectory).Record(incident);
+        }
+        catch (Exception)
+        {
+            // History is optional. Never change the client's exit code or hinder cleanup on disk errors.
+        }
     }
 
     private async Task CollectAsync(TaskRoute route, CancellationToken token)
     {
         DateTimeOffset published = default;
+        DateTimeOffset prior = DateTimeOffset.UtcNow;
         try
         {
             for (int i = 0; !token.IsCancellationRequested; i++)
             {
+                var tick = DateTimeOffset.UtcNow;
+                if (tick - prior > TimeSpan.FromSeconds(5)) Note("sampling-gap");
+                prior = tick;
                 var sample = _samplePath!(route);
                 if (sample != null)
                 {
@@ -81,6 +145,9 @@ public sealed class TaskSessionHost : IAsyncDisposable
                         var before = _current.Path ?? new TaskPathEvidence();
                         var path = before.Add(sample, now);
                         _current = _current with { Path = path };
+                        if (sample.Expected && before.Expected == 0) Note("expected-peer");
+                        if (sample.OtherLoopback && before.OtherLoopback == 0) Note("other-loopback");
+                        if (sample.OffLoopback && before.OffLoopback == 0) Note("off-loopback");
                         // Do not rewrite the session file on every poll.
                         if (before.Status != path.Status || before.OtherLoopback == 0 && path.OtherLoopback > 0 ||
                             now - published >= TimeSpan.FromSeconds(5))
@@ -104,6 +171,7 @@ public sealed class TaskSessionHost : IAsyncDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception)
         {
+            Note("sampling-stopped");
             // Sampling is best effort. A failure must not interrupt the client or its stop channel.
         }
     }
@@ -115,7 +183,13 @@ public sealed class TaskSessionHost : IAsyncDisposable
         finally
         {
             _control.Dispose();
-            _store.Remove(_current.Id);
+            if (_watchNetwork)
+            {
+                try { NetworkChange.NetworkAddressChanged -= OnNetworkChange; }
+                catch (Exception) { }
+            }
+            try { _store.Remove(_current.Id); }
+            finally { Archive(); }
         }
     }
 }

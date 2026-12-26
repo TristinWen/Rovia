@@ -1,0 +1,87 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Rovia.Runtime.Tasks;
+
+namespace Rovia.Runtime.Tests;
+
+/// <summary>Archive only launched tasks with constrained, redacted data and distinct process outcomes.</summary>
+public sealed class TaskIncidentHistoryTests : IDisposable
+{
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("rovia-incidents-");
+    private const string Secret = "opaque-private-argument";
+
+    [Theory]
+    [InlineData("exit-zero")]
+    [InlineData("exit-error")]
+    [InlineData("route-lost")]
+    [InlineData("cancelled")]
+    [InlineData("interrupted")]
+    public async Task TerminalEventsAndRedaction(string outcome)
+    {
+        var store = new TaskSessionStore(_root.FullName);
+        var id = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(store.SessionDirectory(id));
+        using var lifetime = new CancellationTokenSource();
+        using var process = Process.GetCurrentProcess();
+        var sampled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using (var host = new TaskSessionHost(store, id, false, lifetime,
+            _ => { sampled.TrySetResult(); return new(true, false, false, 3, 2048, 700); }, recordHistory: true))
+        {
+            host.Ready(new(Secret, 45152, DateTimeOffset.UtcNow, 1, Child: TaskProcess.Capture(process)));
+            await sampled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            switch (outcome)
+            {
+                case "exit-zero": host.Finish(0); break;
+                case "exit-error": host.Finish(1); break;
+                case "route-lost": host.RouteLost(); break;
+                case "cancelled": lifetime.Cancel(); break;
+            }
+        }
+        var row = Assert.Single(new TaskIncidentHistory(_root.FullName).Read());
+        Assert.Equal(id, row.SessionId);
+        Assert.Equal(outcome, row.Outcome);
+        Assert.Equal(outcome, row.Events[^1].Code);
+        Assert.Equal("partial", row.Path.Status);
+        Assert.Contains(row.Events, e => e.Code == "expected-peer");
+        string report = File.ReadAllText(Path.Combine(_root.FullName, "task-incidents.json"));
+        Assert.DoesNotContain(Secret, report);
+        Assert.DoesNotContain("port", report, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("processId", report);
+    }
+
+    [Fact]
+    public async Task DoesNotStoreOptedOutOrUnlaunchedSessions()
+    {
+        var store = new TaskSessionStore(_root.FullName);
+        using var lifetime = new CancellationTokenSource();
+        foreach (var record in new[] { true, false })
+        {
+            var id = Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(store.SessionDirectory(id));
+            await using var host = new TaskSessionHost(store, id, false, lifetime, recordHistory: record);
+            if (!record) host.Ready(new(Secret, 2080, DateTimeOffset.UtcNow, 0));
+        }
+        Assert.Empty(Directory.GetFiles(_root.FullName));
+    }
+
+    [Fact]
+    public void RetentionAndUntrustedInput()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var store = new TaskIncidentHistory(_root.FullName);
+        TaskIncident item = new(Guid.NewGuid().ToString("N"), now, now, "task", "interrupted", new(),
+            [new(now, "route-ready"), new(now, "interrupted")]);
+        for (int i = 0; i <= TaskIncidentHistory.Limit; i++)
+            store.Record(item with { SessionId = Guid.NewGuid().ToString("N") });
+        Assert.Equal(TaskIncidentHistory.Limit, store.Read().Length);
+        Assert.Throws<InvalidDataException>(() => store.Record(item with { Mode = Secret }));
+        File.WriteAllText(Path.Combine(_root.FullName, "task-incidents.json"),
+            JsonSerializer.Serialize(new[] { item with { Events = [new(now, "route-ready"), new(now, Secret), new(now, "interrupted")] } },
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Assert.Throws<InvalidDataException>(() => store.Read());
+        store.Clear();
+        Assert.Empty(store.Read());
+    }
+
+    public void Dispose() => _root.Delete(true);
+}
