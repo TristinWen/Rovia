@@ -204,7 +204,11 @@ public sealed class WindowTests : IDisposable
             window.Show();
             Assert.Equal(0, window.RouteChoice.SelectedIndex);
             Assert.False(window.CopyExample.IsVisible);
+            Assert.True(window.DenyDirect.IsVisible);
+            window.DenyDirect.IsChecked = true;
+            Assert.Contains("--deny-direct", window.Example.Text);
             window.RouteChoice.SelectedItem = window.ActiveProxy;
+            Assert.False(window.DenyDirect.IsVisible);
             Assert.True(window.CopyExample.IsVisible);
             Assert.True(window.CopyExample.IsEnabled);
             Assert.Equal("rovia run --active --workload coding -- codex.exe", window.Example.Text);

@@ -35,6 +35,9 @@ public partial class WorkloadWindow : Window
         RouteChoice.SelectionChanged += (_, _) => SelectPlan();
         Trials.SelectionChanged += (_, _) => DisplayTrial();
         Receipts.SelectionChanged += (_, _) => ShowReceipt(false);
+        DenyDirect.Content = Pick("Task only · block direct rules, including LAN. Keep global settings.",
+            "仅此任务 · 将直连规则改为阻断（包括局域网），全局设置不变");
+        DenyDirect.IsCheckedChanged += (_, _) => SelectPlan();
         Keep.IsCheckedChanged += (_, _) => ExampleText();
         Closed += (_, _) => _pending?.Cancel();
         LoadPlans();
@@ -54,10 +57,12 @@ public partial class WorkloadWindow : Window
 
     private bool UseSystem => RouteChoice.SelectedItem == SystemProxy;
     private bool Shared => UseSystem || RouteChoice.SelectedItem == ActiveProxy;
-    private string[] RouteOptions => UseSystem ? ["--system"] : Shared ? ["--active"] : ["--profile", "auto"];
+    private string[] RouteOptions => UseSystem ? ["--system"] : Shared ? ["--active"] :
+        DenyDirect.IsChecked == true ? ["--profile", "auto", "--deny-direct"] : ["--profile", "auto"];
 
     private void ExampleText()
     {
+        DenyDirect.IsVisible = !Shared;
         var opt = Keep.IsChecked == true ? "" : " --no-receipt";
         var program = Shared ? "codex.exe" : "<program>";
         TestRoutes.Content = Shared ? MeasureActive : MeasureNow;
@@ -258,6 +263,8 @@ public partial class WorkloadWindow : Window
                 "通过已连接的 Rovia 系统代理检查出口并访问清单中的公开检测目标？本次验收不会启动 Codex。")
             : Pick("Check egress and send public GET requests to each saved target on up to three candidates? This can take two minutes.",
                 "将检查出口，并通过最多三条候选线路访问清单中的公开检测目标。最长约两分钟。");
+        if (!Shared && DenyDirect.IsChecked == true)
+            message += Pick(" Direct rules will reject traffic in this temporary proxy.", " 临时代理中的直连规则将阻断相关流量。");
         var title = Shared ? MeasureActive : MeasureNow;
         if (await ConfirmationDialog.ShowAsync(this, title, message, title))
             await MeasureAsync();
@@ -302,6 +309,9 @@ public partial class WorkloadWindow : Window
                 "route_changed" when UseSystem => Pick("The proxy or its listener changed or could not be verified. Check the local proxy before retrying.",
                     "代理或监听进程发生变化，或无法核实其身份。请检查本机代理后重试。"),
                 "route_changed" => Pick("The route changed. Test the new connection again.", "线路已变更，请重新验收当前连接。"),
+                "unsupported_policy" when !Shared && DenyDirect.IsChecked != true =>
+                    Pick("For direct rules, try blocking them for this task. Process rules remain incompatible.",
+                        "可勾选仅此任务阻断直连规则后重试。按进程分流仍不兼容。"),
                 "unsupported_policy" => Pick("Review direct, per-app or incompatible backend policies.", "请检查直连、应用分流规则及后端兼容性。"),
                 "profile_not_found" or "no_route" => Pick("Import a compatible, reachable route first.", "请先导入兼容且可用的节点。"),
                 "workload_rejected" => Pick("No route met every limit. Compare the samples by trial.", "没有线路同时达标。可切换采样批次查看每项差距。"),

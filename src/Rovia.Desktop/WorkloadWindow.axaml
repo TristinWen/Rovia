@@ -4,7 +4,7 @@
         WindowStartupLocation="CenterOwner" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
   <Grid>
   <Grid x:Name="Controls" RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="24,20" RowSpacing="14">
-    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="4">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
       <TextBlock Classes="title" Text="{x:Static local:Labels.Readiness}" FontSize="23"/>
       <Border Grid.Column="1" CornerRadius="11" Padding="3" Background="#131C2A" VerticalAlignment="Center">
         <ListBox x:Name="RouteChoice" SelectionMode="AlwaysSelected" SelectedIndex="0"
@@ -19,6 +19,7 @@
       </Border>
       <Button Grid.Column="2" Click="TargetsClicked" Content="{x:Static local:Labels.TargetSettings}"/>
       <TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="ModeHint" Classes="subtle" TextWrapping="Wrap"/>
+      <CheckBox x:Name="DenyDirect" Grid.Row="2" Grid.ColumnSpan="3"/>
     </Grid>
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="9">
       <ComboBox x:Name="Plans" HorizontalAlignment="Stretch" VerticalAlignment="Center"

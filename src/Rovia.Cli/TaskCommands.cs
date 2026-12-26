@@ -44,6 +44,17 @@ internal static partial class RoviaCli
             string path = Path.Combine(dataDirectory, "nodes.json");
             string routingPath = Path.Combine(dataDirectory, "routing.json");
             SingBoxOptions routing = request.SystemProxy ? new() : CreateOptions(dataDirectory);
+            int directRulesBlocked = 0;
+            if (request.DenyDirect)
+            {
+                // Keep ordering, predicates, rejects and DNS intact. Never proxy LAN traffic as an implicit fallback.
+                directRulesBlocked = routing.RoutingRules.Count(r => r.Action == RouteAction.Direct);
+                routing = routing with
+                {
+                    RoutingRules = routing.RoutingRules.Select(r =>
+                        r.Action == RouteAction.Direct ? r with { Action = RouteAction.Block } : r).ToArray()
+                };
+            }
             // A rule matching the sampler differently from the client would invalidate its evidence.
             if (gate is not null && (shared?.Host is { WorkloadCompatible: not true } ||
                 routing.RoutingRules.Any(r => r.Action == RouteAction.Direct || r.ProcessNames.Count > 0)))
@@ -71,6 +82,8 @@ internal static partial class RoviaCli
                     backend = request.Active ? [shared!.BackendName] : candidates.Select(n => TaskLaunch.UsesXray(n) ? "Xray" : "sing-box").Distinct().ToArray(),
                     dnsPolicy = request.SystemProxy ? "external-unknown" : request.Active ? "active host" : TaskDnsPolicy(candidates, routing),
                     routingRules = routing.RoutingRules.Count,
+                    request.DenyDirect,
+                    directRulesBlocked,
                     mayRouteDirect = request.SystemProxy || routing.RoutingRules.Any(rule => rule.Action == RouteAction.Direct),
                     requiredPermissions = request.SystemProxy ? new[] { "read Windows proxy and local listener identity", "verify egress via the external proxy" } : request.Active ? new[] { "read active Rovia system proxy", "verify egress on the active route" } : checkOnly ? ["read saved route", "start backend", "verify egress and services"] : new[] { "read saved route", "start backend and child", "bind loopback", "verify HTTP egress" },
                     undo = request.Active ? "The shared proxy remains connected." : checkOnly ? "The temporary proxy stops after validation." : "Stop the child or press Ctrl+C. No system settings change.",
@@ -80,6 +93,7 @@ internal static partial class RoviaCli
                 };
                 if (json)
                     return WriteAgentResult(operation, plan, operationId: operationId, state: "planned");
+                if (request.DenyDirect) Console.WriteLine($"Task only: {directRulesBlocked} direct rules changed to block.");
                 if (conflict is not null) Console.WriteLine(AgentFailure(conflict).Message);
                 Console.WriteLine($"Child only via {string.Join(" / ", plan.backend)}. {plan.dnsPolicy} {plan.coverage}");
                 Console.WriteLine($"Permissions: {string.Join(", ", plan.requiredPermissions)}. {plan.undo}");
