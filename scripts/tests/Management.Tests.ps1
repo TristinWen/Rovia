@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot '..\Install-RoviaSignIn.ps1'
 $ast = [Management.Automation.Language.Parser]::ParseFile($source, [ref]$null, [ref]$null)
 foreach ($fn in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]}, $false)) {
-    if ($fn.Name -in 'Set-ManagementShortcut','Replace-RoviaShortcut') {
+    if ($fn.Name -in 'Set-ManagementShortcut','Replace-RoviaShortcut','Set-ManagementDesktop') {
         . ([scriptblock]::Create($fn.Extent.Text))
     }
 }
@@ -35,8 +35,34 @@ try {
             throw "Management shortcut mismatch: $case"
         }
     }
-    'Management link checks passed.'
+    $helper = Join-Path $PSScriptRoot '..\Open-RoviaManagement.ps1'
+    foreach ($case in 'migrate','repeat') {
+        Set-ManagementDesktop $path $helper $root
+        $link = $shell.CreateShortcut($path)
+        if ($link.TargetPath -ne $ps -or $link.Arguments -notlike '*\Open-RoviaManagement.ps1"' -or
+            ([IO.File]::ReadAllBytes($path)[0x15] -band 32)) { throw "Elevated desktop helper: $case" }
+    }
+    $code = [Management.Automation.Language.Parser]::ParseFile($helper, [ref]$null, [ref]$null)
+    foreach ($fn in $code.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]}, $false)) {
+        if ($fn.Name -in 'Get-ManagementSignal','Show-ExistingManagement','New-ManagementStart') {
+            . ([scriptblock]::Create($fn.Extent.Text))
+        }
+    }
+    $start = New-ManagementStart $root
+    if ($start.FileName -ne $ps -or $start.Arguments -cne $expected -or $start.WorkingDirectory -ne $root -or
+        !$start.UseShellExecute -or $start.Verb -ne 'runas') { throw 'Invalid first launch settings' }
+    $signalName = Get-ManagementSignal $root
+    if (!$signalName.StartsWith('Local\Rovia.Desktop.Admin.') -or $signalName -cne (Get-ManagementSignal ($root.ToUpperInvariant() + '\'))) {
+        throw 'Activation signal not scoped to the admin window'
+    }
+    if (Show-ExistingManagement $signalName) { throw 'Unexpected management signal' }
+    $testSignal = [Threading.EventWaitHandle]::new($false, 'AutoReset', $signalName)
+    try {
+        if (!(Show-ExistingManagement $signalName) -or !$testSignal.WaitOne(1000)) { throw 'Window was not signaled' }
+    } finally { $testSignal.Dispose() }
+    'Management link and activation checks passed.'
 } finally {
     [IO.File]::Delete($path)
+    [IO.File]::Delete("$root\Open-RoviaManagement.ps1")
     [IO.Directory]::Delete($root)
 }

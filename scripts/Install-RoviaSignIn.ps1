@@ -204,7 +204,43 @@ function Set-ManagementShortcut([string]$Path) {
         else { [IO.File]::Move($tmp, $Path) }
     } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
 }
+function Set-ManagementDesktop([string]$Path, [string]$source, [string]$folder) {
+    $null = [IO.Directory]::CreateDirectory($folder)
+    $copy = Join-Path $folder 'Open-RoviaManagement.ps1'
+    $parameters = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "{0}"' -f $copy
+    if (Test-Path -LiteralPath $Path) {
+        $old = $shell.CreateShortcut($Path)
+        $direct = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "{0}\Start-RoviaPrimary.ps1" -Action Open' -f $root
+        if ($old.TargetPath -ne $ps -or $old.Arguments -notin @($parameters,$direct)) {
+            throw 'Unrelated desktop shortcut'
+        }
+    }
+    $sourceHash = (Get-FileHash -LiteralPath $source).Hash
+    if (![IO.File]::Exists($copy)) { [IO.File]::Copy($source, $copy, $false) }
+    if ((Get-FileHash -LiteralPath $copy).Hash -ne $sourceHash) { throw 'Existing management launcher differs' }
+    # Never inherit the elevation flag from an older shortcut on a user-writable script.
+    $tmp = Join-Path (Split-Path -Parent $Path) ('Rovia-' + [Guid]::NewGuid().ToString('N') + '.lnk')
+    try {
+        $link = $shell.CreateShortcut($tmp)
+        $link.TargetPath = $ps
+        $link.Arguments = $parameters
+        $link.IconLocation = "$app\Rovia.Desktop.exe,0"
+        $link.WorkingDirectory = $root
+        $link.WindowStyle = 1
+        $link.Description = 'Show the running Rovia management window or request Windows approval to open it'
+        $link.Save()
+        $saved = $shell.CreateShortcut($tmp)
+        if ($saved.TargetPath -ne $ps -or $saved.Arguments -cne $parameters -or
+            ([IO.File]::ReadAllBytes($tmp)[0x15] -band 0x20)) { throw 'Invalid desktop activation shortcut' }
+        if ([IO.File]::Exists($Path)) { Replace-RoviaShortcut $tmp $Path }
+        else { [IO.File]::Move($tmp, $Path) }
+    } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
+}
+$helper = Join-Path $PSScriptRoot 'Open-RoviaManagement.ps1'
+$folder = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Rovia\R15.3'
+$desktopLink = Join-Path $desk ('Rovia ' + [char]0x7ba1 + [char]0x7406 + '.lnk')
 if ($RepairManagement) {
+    if (![IO.File]::Exists($helper)) { throw 'Keep Open-RoviaManagement.ps1 next to this installer.' }
     foreach ($part in $app,"$app\Rovia.Desktop.exe","$app\scripts","$app\scripts\Start-RoviaPrimary.ps1",
             "$app\scripts\RoviaSignIn.ps1","$root\sign-in.enabled") { Confirm-Location $part }
     if ([IO.File]::ReadAllText("$root\sign-in.enabled") -ne '15.3.1' -or
@@ -212,7 +248,7 @@ if ($RepairManagement) {
         throw 'Missing or mismatched managed installation'
     }
     Set-ManagementShortcut $manage
-    Set-ManagementShortcut (Join-Path $desk ('Rovia ' + [char]0x7ba1 + [char]0x7406 + '.lnk'))
+    Set-ManagementDesktop $desktopLink $helper $folder
     'Management shortcuts ready.'
     exit 0
 }
@@ -242,4 +278,9 @@ Write-Shortcut $open "$app\Rovia.Desktop.exe" ''
 Write-Shortcut $login $ps (Get-RoviaTrayArguments $app)
 & "$app\scripts\Start-RoviaTray.ps1"
 if ((Get-IdentityStamp) -ne $stamp) { throw 'Unexpected session change' }
+# A missing optional helper must never leave the sign-in migration half done.
+if ([IO.File]::Exists($helper) -and !(Test-Path -LiteralPath $desktopLink)) {
+    try { Set-ManagementDesktop $desktopLink $helper $folder }
+    catch { Write-Warning 'Management remains available from the Start menu. Check the desktop link before repairing it.' }
+}
 'Sign-in verified. Existing proxy retained.'
