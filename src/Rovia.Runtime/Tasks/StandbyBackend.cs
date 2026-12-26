@@ -13,6 +13,7 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
     Func<Uri, CancellationToken, Task<bool>> verify, Action clearConfigs, Action<string> report) : IProxyBackend
 {
     private static readonly BackendStatus Stopped = new(false, null, null, null);
+    private const int VerificationBudgetMs = 12_000;
     // The runner polls every 250 ms. A gap longer than the probe budget may be a
     // suspended process or machine, but does not prove a system resume.
     private const long PollGapMs = 15_000;
@@ -121,14 +122,16 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
 
     private async Task<bool> VerifiedAsync(IProxyBackend backend, BackendStatus expected, CancellationToken token)
     {
+        long started = TickCount();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        timeout.CancelAfter(VerificationBudgetMs);
         try
         {
             var endpoint = Endpoint(expected.LocalEndpoint!.Port);
             if (!await CurrentAsync(backend, expected, timeout.Token) ||
                 !await verify(endpoint, timeout.Token).WaitAsync(timeout.Token)) return false;
-            return await CurrentAsync(backend, expected, timeout.Token);
+            // After a stall a queued success can run before the timeout callback.
+            return await CurrentAsync(backend, expected, timeout.Token) && TickCount() - started < VerificationBudgetMs;
         }
         catch (Exception) when (!token.IsCancellationRequested) { return false; }
     }

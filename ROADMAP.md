@@ -249,3 +249,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15 · Keep validation feedback next to the action buttons. Fit long session commands within the default planner window.
 - R15.1 · Distinguish cancelled tasks on desktop and keep them out of route scores.
 - R15.1 · Discard earlier health failures and probe again after a long polling pause.
+- R15.1 · Reject standby verification results that outlive the elapsed time budget.

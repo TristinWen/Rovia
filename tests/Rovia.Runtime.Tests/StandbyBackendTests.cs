@@ -225,6 +225,24 @@ public sealed class StandbyBackendTests
     }
 
     [Fact]
+    public async Task StaleVerificationResultCannotPromoteAfterSuspendedTimer()
+    {
+        await using var f = new Fixture();
+        await f.Backend.StartAsync(f.Primary);
+        f.Backend.Arm();
+        await f.First.StopAsync();
+        f.Check = (_, _) =>
+        {
+            // Simulate the process resuming with a response queued ahead of the timeout callback.
+            f.Ticks += 600_000;
+            return Task.FromResult(true);
+        };
+        Assert.False((await f.Backend.GetStatusAsync()).IsRunning);
+        Assert.DoesNotContain("standby-promoted", f.Events);
+        Assert.Equal("standby-unavailable", f.Events[^1]);
+    }
+
+    [Fact]
     public async Task FailingReverificationCannotSwitch()
     {
         await using var f = new Fixture();
