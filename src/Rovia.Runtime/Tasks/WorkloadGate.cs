@@ -20,6 +20,8 @@ public sealed class WorkloadGate
     private readonly List<WorkloadTrial> _trials = [];
 
     public IReadOnlyList<WorkloadTrial> Trials => _trials;
+    // Process-local only, never serialize the source IDs.
+    internal List<string?> Sources { get; } = [];
     public string TargetKey { get; }
 
     public WorkloadGate(WorkloadPlan plan, ServiceTargets targets)
@@ -56,10 +58,11 @@ public sealed class WorkloadGate
 
     // A managed backend can exit while services are being sampled. Keep the trial local until
     // the runner has revalidated its identity, including for a negative workload decision.
-    internal bool Publish(WorkloadTrial trial, CancellationToken token)
+    internal bool Publish(WorkloadTrial trial, CancellationToken token, string? source = null)
     {
         token.ThrowIfCancellationRequested();
         _trials.Add(trial);
+        Sources.Add(source);
         return trial.Passed;
     }
 

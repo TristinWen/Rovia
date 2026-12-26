@@ -141,7 +141,7 @@ internal static partial class RoviaCli
                     }
                     TaskRouteRunner runner = new(CreateTaskBackend, new MultiTargetEgressVerifier(new HttpEgressProbe()),
                         host.ClearBackendConfigs);
-                    if (gate is not null) candidates = candidates.Take(WorkloadGate.CandidateLimit).ToArray();
+                    if (gate is not null) candidates = PreferMeasured(candidates.Take(WorkloadGate.CandidateLimit).ToArray(), request, dataDirectory);
                     exit = await runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, Ready,
                         checkOnly: checkOnly, onLaunched: () => launched = true, workload: gate);
                 }

@@ -92,7 +92,7 @@ public sealed class TaskRouteRunner(Func<int, IProxyBackend> createBackend, Mult
                     continue;
                 }
                 if (trial is not null)
-                    workload!.Publish(trial, preparation.Token);
+                    workload!.Publish(trial, preparation.Token, node.Id);
                 if (!allowed)
                 {
                     rejected = true;

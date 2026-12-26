@@ -10,6 +10,9 @@ public sealed record WorkloadLimit(int FirstByteMs, int? MaxGapMs);
 public sealed record WorkloadReceipt(string Id, DateTimeOffset RecordedAt, string TargetKey, string Outcome,
     WorkloadLimit[] Limits, WorkloadTrial[] Trials)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Routes { get; init; }
+
     public WorkloadTrial[] Replay(WorkloadPlan plan, string targetKey)
     {
         if (targetKey != TargetKey || plan.Needs.Length != Limits.Length)
@@ -48,6 +51,8 @@ public sealed class WorkloadHistory(string directory)
         if (r is null || !Guid.TryParseExact(r.Id, "N", out _) ||
             r.TargetKey is not { Length: 64 } || !r.TargetKey.All(char.IsAsciiHexDigit) ||
             r.Trials is not { Length: <= WorkloadGate.CandidateLimit } ||
+            r.Routes is { } routes && (routes.Length != r.Trials.Length || routes.Any(id =>
+                id is not { Length: 30 } || !id.StartsWith("route_", StringComparison.Ordinal) || !id.Skip(6).All(char.IsAsciiHexDigit))) ||
             r.Limits is not { Length: >= 1 and <= 6 } ||
             r.Limits.Any(b => b is null || b.FirstByteMs is < 1 or > 30000 || b.MaxGapMs is < 1 or > 5000))
             return false;
@@ -92,10 +97,14 @@ public sealed class WorkloadHistory(string directory)
         return sample.MaxGapMs is >= 1 and <= 5000 && sample.FirstByteMs + sample.MaxGapMs <= 30001;
     }
 
-    public WorkloadReceipt Record(WorkloadPlan plan, WorkloadGate gate, string outcome)
+    public WorkloadReceipt Record(WorkloadPlan plan, WorkloadGate gate, string outcome, Func<string?, string?>? handle = null)
     {
         WorkloadReceipt entry = new(Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow, gate.TargetKey, outcome,
-            plan.Needs.Select(n => new WorkloadLimit(n.FirstByteMs, n.MaxGapMs)).ToArray(), [.. gate.Trials]);
+            plan.Needs.Select(n => new WorkloadLimit(n.FirstByteMs, n.MaxGapMs)).ToArray(), [.. gate.Trials])
+        {
+            Routes = handle != null && gate.Sources.Count > 0 && gate.Sources.All(s => s != null)
+                ? gate.Sources.Select(s => handle(s)!).ToArray() : null
+        };
         if (!Valid(entry)) throw new InvalidDataException();
         Write(() =>
         {

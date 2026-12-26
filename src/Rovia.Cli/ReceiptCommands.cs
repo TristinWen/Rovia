@@ -60,7 +60,8 @@ internal static partial class RoviaCli
         if (request.SkipHistory || request.Gate == null) return (null, "off");
         try
         {
-            var record = new WorkloadHistory(directory).Record(request.Plan!, request.Gate, outcome);
+            var record = new WorkloadHistory(directory).Record(request.Plan!, request.Gate, outcome,
+                MemoryMode(directory) == "off" ? null : AgentNodeId);
             return (record.Id, "saved");
         }
         catch (Exception ex) when (IsDiagnosticConfigFailure(ex) || ex is InvalidDataException or InvalidOperationException)

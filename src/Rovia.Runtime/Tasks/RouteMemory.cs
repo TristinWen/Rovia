@@ -1,0 +1,28 @@
+namespace Rovia.Runtime.Tasks;
+
+/// <summary>Compare trials for one service set. A child exit is never a network verdict.</summary>
+public sealed record RouteEvidence(string Route, int Samples, int Passed, int Interrupted, int ZeroExits,
+    int? P95FirstByteMs, int? MaxGapMs, double Score, bool Qualified);
+
+public static class RouteMemory
+{
+    public static RouteEvidence[] Summarize(IEnumerable<WorkloadReceipt> history, WorkloadPlan plan,
+        string key, DateTimeOffset now)
+    {
+        var rows = history.Where(r => r.TargetKey == key && r.Routes != null && r.RecordedAt <= now &&
+            now - r.RecordedAt <= TimeSpan.FromDays(30)).SelectMany(r => r.Replay(plan, key).Select((trial, i) =>
+                new { Route = r.Routes![i], Trial = trial, Weight = Math.Pow(.5, (now - r.RecordedAt).TotalDays / 7),
+                    Outcome = r.Trials[i].Passed ? r.Outcome : "rejected" }));
+        return rows.GroupBy(x => x.Route).Select(g =>
+        {
+            var samples = g.SelectMany(row => row.Trial.Checks.Select(c => c.Sample)).ToArray();
+            var times = samples.Select(s => s.FirstByteMs).OfType<int>().Order().ToArray();
+            double weight = g.Sum(row => row.Weight);
+            double good = g.Where(row => row.Trial.Passed && row.Outcome != "interrupted").Sum(row => row.Weight);
+            return new RouteEvidence(g.Key, g.Count(), g.Count(x => x.Trial.Passed),
+                g.Count(x => x.Outcome == "interrupted"), g.Count(x => x.Outcome == "completed"),
+                times.Length == 0 ? null : times[(int)Math.Ceiling(times.Length * .95) - 1],
+                samples.Max(s => s.MaxGapMs), Math.Round((good + 2) / (weight + 4), 3), weight >= 2 && g.Count() >= 3);
+        }).OrderByDescending(x => x.Qualified).ThenByDescending(x => x.Score).ToArray();
+    }
+}
