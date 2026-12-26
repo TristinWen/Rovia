@@ -46,6 +46,9 @@ public sealed record TaskSessionInfo(string Id, TaskProcess Owner, DateTimeOffse
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TaskPathEvidence? Path { get; init; }
+    public string? Standby { get; init; }
+    internal static bool ValidStandby(string code) => code is "standby-ready" or "standby-unavailable" or
+        "primary-unhealthy" or "standby-promoted" or "standby-lost";
 
     public string State => Stopping ? "stopping" : Route is null ? "starting" : "running";
 }
@@ -149,7 +152,8 @@ public sealed class TaskSessionStore(string dataDirectory)
                 throw new TaskRouteException("session_unavailable");
             TaskSessionInfo? info = JsonSerializer.Deserialize<TaskSessionInfo>(stream);
             if (info is null || info.Id != id || info.Owner is null || info.Owner.Id <= 0 || info.Owner.StartedUtcTicks <= 0 ||
-                info.Route is { Port: < 1 or > 65535 } || info.Path?.Valid() == false)
+                info.Route is { Port: < 1 or > 65535 } || info.Path?.Valid() == false ||
+                info.Standby != null && !TaskSessionInfo.ValidStandby(info.Standby))
                 throw new TaskRouteException("session_unavailable");
             if (requireCanonical)
             {

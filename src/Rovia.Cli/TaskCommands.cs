@@ -74,7 +74,16 @@ internal static partial class RoviaCli
                 routing.RoutingRules.Any(r => r.Action == RouteAction.Direct || r.ProcessNames.Count > 0)))
                 throw new TaskRouteException("unsupported_policy");
             bool hasPolicy = request.Policy != null || File.Exists(routingPath) || routing.RoutingRules.Count != 0;
-            ProxyNode[] Resolve(IReadOnlyList<ProxyNode> nodes) => launch.Resolve(nodes, hasPolicy, AgentNodeId);
+            ProxyNode[] Resolve(IReadOnlyList<ProxyNode> nodes)
+            {
+                var primary = launch.Resolve(nodes, hasPolicy, AgentNodeId);
+                if (request.Standby == null) return primary;
+                var other = (launch with { Profile = request.Standby }).Resolve(nodes, hasPolicy, AgentNodeId).Single();
+                if (AgentNodeId(primary[0].Id) == AgentNodeId(other.Id) ||
+                    routing.RoutingRules.Any(r => r.Action == RouteAction.Direct || r.ProcessNames.Count > 0))
+                    throw new TaskRouteException("unsupported_policy");
+                return [primary[0], other];
+            }
             ProxyNode[] candidates = request.Active ? [] : launch.DryRun
                 ? Resolve(JsonNodeRepository.ReadRouteMetadata(path))
                 : JsonNodeRepository.ReadForLaunch(path, new WindowsCredentialProtector(), Resolve);
@@ -84,6 +93,8 @@ internal static partial class RoviaCli
                 var plan = new
                 {
                     mode = request.SystemProxy ? "system" : request.Active ? "shared" : checkOnly ? "preflight" : "task",
+                    standby = request.Standby != null,
+                    periodicHealthChecks = request.Standby != null,
                     taskPolicy = request.Policy != null,
                     request.DurationMs,
                     request.AcceptSystemConflict,
@@ -162,11 +173,23 @@ internal static partial class RoviaCli
                         candidates = (await engine.RankNodesAsync(startup.Token))
                             .Where(row => row.Health.State != NodeHealthState.Offline).Select(row => row.Node).ToArray();
                     }
-                    TaskRouteRunner runner = new(CreateTaskBackend, new MultiTargetEgressVerifier(new HttpEgressProbe()),
-                        host.ClearBackendConfigs);
+                    var verifier = new MultiTargetEgressVerifier(new HttpEgressProbe());
+                    StandbyBackend? standby = null;
+                    Rovia.Core.Abstractions.IProxyBackend Backend(int port)
+                    {
+                        if (request.Standby == null) return CreateTaskBackend(port);
+                        async Task<bool> Verify(Uri endpoint, CancellationToken token)
+                        {
+                            if ((await verifier.VerifyFirstSuccessAsync(endpoint, token)).FastestSuccess == null) return false;
+                            return gate == null || await gate.CheckStandbyAsync(endpoint, token);
+                        }
+                        return standby = new StandbyBackend(port, CreateTaskBackend, candidates[1], Verify,
+                            host.ClearBackendConfigs, host.StandbyEvent);
+                    }
+                    TaskRouteRunner runner = new(Backend, verifier, host.ClearBackendConfigs);
                     if (gate is not null) candidates = PreferMeasured(candidates.Take(WorkloadGate.CandidateLimit).ToArray(), request, dataDirectory);
-                    exit = await host.ObserveExitAsync(runner.RunAsync(launch, candidates, startup.Token, lifetime.Token, Ready,
-                        checkOnly: checkOnly, onLaunched: () => launched = true, workload: gate));
+                    exit = await host.ObserveExitAsync(runner.RunAsync(launch, request.Standby == null ? candidates : candidates[..1], startup.Token, lifetime.Token, Ready,
+                        checkOnly: checkOnly, onLaunched: () => { launched = true; standby?.Arm(); }, workload: gate));
                 }
             }
             finally

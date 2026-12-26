@@ -17,7 +17,7 @@ internal static partial class RoviaCli
 
     /// <summary>Only consume flags before the separator. Check-only mode never accepts a child.</summary>
     private sealed record WorkloadRequest(TaskLaunch Launch, WorkloadPlan? Plan, WorkloadGate? Gate, bool SkipHistory = false, bool Active = false, bool SystemProxy = false, bool DenyDirect = false,
-        string? Policy = null, int? DurationMs = null, bool AcceptSystemConflict = false)
+        string? Policy = null, int? DurationMs = null, bool AcceptSystemConflict = false, string? Standby = null)
     {
         public static WorkloadRequest Parse(string[] args, string directory, bool checkOnly)
         {
@@ -26,7 +26,7 @@ internal static partial class RoviaCli
             if (split < 0) split = args.Length;
             string? name = null;
             bool project = false, acceptSystem = false;
-            string? policy = null;
+            string? policy = null, standby = null;
             int? duration = null;
             bool skip = false, active = false, system = false, denyDirect = false;
             List<string> flags = [args[0]];
@@ -37,6 +37,12 @@ internal static partial class RoviaCli
                     active = true;
                     system = args[i] == "--system";
                     flags.AddRange(["--profile", "auto"]); // TaskLaunch rejects duplicates and --profile conflicts.
+                }
+                else if (args[i] == "--standby" && standby == null && i + 1 < split && !checkOnly)
+                {
+                    standby = args[++i];
+                    if (standby.StartsWith("--", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(standby) ||
+                        standby.Equals("auto", StringComparison.OrdinalIgnoreCase)) throw new TaskRouteException("invalid_arguments");
                 }
                 else if (args[i] == "--policy" && policy == null && i + 1 < split)
                 {
@@ -75,15 +81,16 @@ internal static partial class RoviaCli
                 throw new TaskRouteException("invalid_arguments");
             // The placeholder is never a command. TaskRouteRunner returns before creating a process.
             TaskLaunch launch = TaskLaunch.Parse(checkOnly ? [.. flags, "--", "<check-only>"] : [.. flags, .. args[split..]]);
+            if (standby != null && (active || launch.Automatic)) throw new TaskRouteException("invalid_arguments");
             if (denyDirect && name is null || active && (policy != null || denyDirect || acceptSystem) ||
                 acceptSystem && !TaskLaunch.IsCodex(launch.Executable)) throw new TaskRouteException("invalid_arguments");
             skip |= Environment.GetEnvironmentVariable("ROVIA_NO_RECORD") == "1";
-            if (name is null) return new(launch, null, null, skip, active, system, false, policy, duration, acceptSystem);
+            if (name is null) return new(launch, null, null, skip, active, system, false, policy, duration, acceptSystem, standby);
             WorkloadPlan plan;
             try { plan = project ? ProjectNetwork.Read(name) : WorkloadPlan.Load(directory, name); }
             catch (Exception ex) when (IsDiagnosticConfigFailure(ex) || ex is InvalidDataException)
             { throw new TaskRouteException("invalid_workload"); }
-            return new(launch, plan, ResolveWorkload(directory, plan), skip, active, system, denyDirect, policy, duration, acceptSystem);
+            return new(launch, plan, ResolveWorkload(directory, plan), skip, active, system, denyDirect, policy, duration, acceptSystem, standby);
         }
     }
 

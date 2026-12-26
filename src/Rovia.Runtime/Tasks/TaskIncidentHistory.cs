@@ -18,9 +18,9 @@ public sealed record TaskIncident(string SessionId, DateTimeOffset StartedAt, Da
             Events.Length: >= 2 and <= 48 } &&
         TaskSessionStore.ValidId(row.SessionId) && row.StartedAt != default && row.EndedAt != default &&
         row.Path.Valid() && row.Events.All(e => e != null && e.At != default &&
-            e.Code is "route-ready" or "child-started" or "expected-peer" or "other-loopback" or "off-loopback" or
+            (TaskSessionInfo.ValidStandby(e.Code) || e.Code is "route-ready" or "child-started" or "expected-peer" or "other-loopback" or "off-loopback" or
                 "network-changed" or "sampling-gap" or "sampling-stopped" or "exit-zero" or "exit-error" or
-                "cancelled" or "route-lost" or "interrupted") &&
+                "cancelled" or "route-lost" or "interrupted")) &&
         row.Events[0].Code == "route-ready" && row.Events[^1].Code == row.Outcome;
 }
 

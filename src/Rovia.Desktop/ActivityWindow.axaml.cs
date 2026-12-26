@@ -133,6 +133,11 @@ public partial class ActivityWindow : Window
 
     private static string Describe(string? code) => code switch
     {
+        "standby-ready" => Pick("Standby verified", "备用线路已验证"),
+        "standby-unavailable" => Pick("Standby unavailable", "备用线路不可用"),
+        "primary-unhealthy" => Pick("Primary failed verification", "主线路异常"),
+        "standby-promoted" => Pick("New connections on standby", "新连接已切换至备用线路"),
+        "standby-lost" => Pick("Standby lost", "备用线路丢失"),
         "route-ready" => Pick("Route verified at startup", "启动时线路验收通过"),
         "child-started" => Pick("Client launched", "客户端已启动"),
         "exit-zero" => Pick("Exit code 0", "进程退出码 0"),

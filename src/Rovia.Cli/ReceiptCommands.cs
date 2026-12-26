@@ -61,7 +61,7 @@ internal static partial class RoviaCli
         try
         {
             var record = new WorkloadHistory(directory).Record(request.Plan!, request.Gate, outcome,
-                MemoryMode(directory) == "off" ? null : AgentNodeId);
+                request.Standby != null || MemoryMode(directory) == "off" ? null : AgentNodeId);
             return (record.Id, "saved");
         }
         catch (Exception ex) when (IsDiagnosticConfigFailure(ex) || ex is InvalidDataException or InvalidOperationException)

@@ -97,8 +97,10 @@ internal static partial class RoviaCli
             state = session.State,
             mode = backend == "external" ? "system" : route?.Shared == true ? "shared" : "task",
             startedAt = session.CreatedAt.ToUniversalTime(),
-            backend,
-            dnsPolicy = backend switch
+            standby = session.Standby,
+            backendAtStart = backend,
+            backend = session.Standby == "standby-promoted" ? null : backend,
+            dnsPolicy = session.Standby == "standby-promoted" ? "standby" : backend switch
             {
                 "Xray" => "backend-default",
                 "external" => "external-unknown",

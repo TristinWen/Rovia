@@ -72,6 +72,7 @@ public sealed class TaskSessionHost : IAsyncDisposable
         if (_recordHistory)
         {
             _events.Add(new(route.VerifiedAt, "route-ready"));
+            if (_current.Standby == "standby-ready") Note("standby-ready");
             Note("child-started");
             try
             {
@@ -103,6 +104,19 @@ public sealed class TaskSessionHost : IAsyncDisposable
     public void RouteLost() => _outcome = "route-lost";
 
     private void OnNetworkChange(object? sender, EventArgs e) => Note("network-changed");
+
+    public void StandbyEvent(string code)
+    {
+        if (!TaskSessionInfo.ValidStandby(code)) return;
+        lock (_gate)
+        {
+            _current = _current with { Standby = code };
+            if (_current.Route == null) return;
+            Note(code);
+            try { _store.Save(_current); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
 
     private void Note(string code)
     {

@@ -41,6 +41,10 @@ public sealed class WorkloadGate
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
             plan.Needs.Select(n => new[] { n.Target, targets.Resolve(n.Target).AbsoluteUri }))));
 
+    /// <summary>Standby checks are fresh probes, never primary-route training samples.</summary>
+    public async Task<bool> CheckStandbyAsync(Uri endpoint, CancellationToken token) =>
+        (await MeasureAsync(endpoint, token)).Passed;
+
     public async Task<bool> AcceptAsync(Uri endpoint, CancellationToken token)
     {
         WorkloadTrial trial = await MeasureAsync(endpoint, token);
