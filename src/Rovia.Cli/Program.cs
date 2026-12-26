@@ -741,7 +741,10 @@ internal static partial class RoviaCli
           rovia rules lint|diff --profile <name> --json
           rovia rules test --stdin --json
           rovia rules snapshot|snapshots|restore <id> --json
-          rovia run --profile <primary> [--standby <backup>] [--policy <name>] [--duration-ms <ms>] [--no-receipt] -- <program>
+          rovia run --profile <primary> [--standby <backup> [--standby-low-traffic]] [--policy <name>] [--duration-ms <ms>] [--no-receipt] -- <program>
+            Fast failover adds one HTTPS check about every 2 seconds while healthy.
+            --standby-low-traffic skips these checks. Both modes retain workload checks.
+            Confirmed loss may close stalled connections. Rovia never replays the task.
           rovia preflight --profile auto --workspace <folder> [--deny-direct] [--dry-run] --json
           rovia preflight (--system | --active | --profile <id|alias|auto>) --workload <name> [--dry-run] [--no-receipt] --json
           rovia run (--system | --active | --profile <id|alias|auto>) [--workload <name> [--no-receipt]] [--dry-run --json] -- <program> [args]

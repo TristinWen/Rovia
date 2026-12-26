@@ -17,7 +17,8 @@ internal static partial class RoviaCli
 
     /// <summary>Only consume flags before the separator. Check-only mode never accepts a child.</summary>
     private sealed record WorkloadRequest(TaskLaunch Launch, WorkloadPlan? Plan, WorkloadGate? Gate, bool SkipHistory = false, bool Active = false, bool SystemProxy = false, bool DenyDirect = false,
-        string? Policy = null, int? DurationMs = null, bool AcceptSystemConflict = false, string? Standby = null, bool CodexEvents = false, string? Access = null)
+        string? Policy = null, int? DurationMs = null, bool AcceptSystemConflict = false, string? Standby = null,
+        bool CodexEvents = false, bool LowTrafficStandby = false, string? Access = null)
     {
         // Codex parses its approval policy before the exec subcommand. Recognize
         // only that prefix, never a later "exec" in a prompt or another command.
@@ -35,7 +36,7 @@ internal static partial class RoviaCli
             if (checkOnly && split >= 0) throw new TaskRouteException("invalid_arguments");
             if (split < 0) split = args.Length;
             string? name = null;
-            bool project = false, acceptSystem = false, events = false;
+            bool project = false, acceptSystem = false, events = false, lowTraffic = false;
             string? policy = null, standby = null;
             int? duration = null;
             bool skip = false, active = false, system = false, denyDirect = false;
@@ -50,6 +51,11 @@ internal static partial class RoviaCli
                 }
                 else if (args[i] == "--codex-events" && !checkOnly && !events)
                     events = true;
+                else if (args[i] == "--standby-low-traffic")
+                {
+                    if (checkOnly || lowTraffic) throw new TaskRouteException("invalid_arguments");
+                    lowTraffic = true;
+                }
                 else if (args[i] == "--standby" && standby == null && i + 1 < split && !checkOnly)
                 {
                     standby = args[++i];
@@ -94,18 +100,19 @@ internal static partial class RoviaCli
             // The placeholder is never a command. TaskRouteRunner returns before creating a process.
             TaskLaunch launch = TaskLaunch.Parse(checkOnly ? [.. flags, "--", "<check-only>"] : [.. flags, .. args[split..]]);
             if (standby != null && (active || launch.Automatic)) throw new TaskRouteException("invalid_arguments");
+            if (lowTraffic && standby == null) throw new TaskRouteException("invalid_arguments");
             if (denyDirect && name is null || active && (policy != null || denyDirect || acceptSystem) ||
                 acceptSystem && !TaskLaunch.IsCodex(launch.Executable)) throw new TaskRouteException("invalid_arguments");
             skip |= Environment.GetEnvironmentVariable("ROVIA_NO_RECORD") == "1";
             if (events && (active || skip || !TaskLaunch.IsCodex(launch.Executable) ||
                 !IsEventStream(launch.Arguments)))
                 throw new TaskRouteException("invalid_arguments");
-            if (name is null) return new(launch, null, null, skip, active, system, false, policy, duration, acceptSystem, standby, events);
+            if (name is null) return new(launch, null, null, skip, active, system, false, policy, duration, acceptSystem, standby, events, lowTraffic);
             WorkloadPlan plan;
             try { plan = project ? ProjectNetwork.Read(name) : WorkloadPlan.Load(directory, name); }
             catch (Exception ex) when (IsDiagnosticConfigFailure(ex) || ex is InvalidDataException)
             { throw new TaskRouteException("invalid_workload"); }
-            return new(launch, plan, ResolveWorkload(directory, plan), skip, active, system, denyDirect, policy, duration, acceptSystem, standby, events);
+            return new(launch, plan, ResolveWorkload(directory, plan), skip, active, system, denyDirect, policy, duration, acceptSystem, standby, events, lowTraffic);
         }
     }
 

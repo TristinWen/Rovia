@@ -30,6 +30,7 @@ public sealed class StandbyBackend(int listenPort, Func<int, IProxyBackend> crea
     private StandbyWatch? _watch;
     private StandbyHeartbeat? _heartbeat;
     public Func<Uri, CancellationToken, Task<bool>>? CheckWorkload { get; init; }
+    public const int HeartbeatIntervalMs = StandbyWatch.IntervalMs;
     public bool FastFailover { get; init; }
     internal Func<bool, CancellationToken, Task<bool>>? Reachability { get; init; }
     private bool _armed, _promoted, _unavailable, _failed, _disposed;

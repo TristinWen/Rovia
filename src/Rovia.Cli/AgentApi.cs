@@ -88,7 +88,8 @@ internal static partial class RoviaCli
             paths = "paths --json", timeline = "incident last --json", learning = "memory --workload <name> --json",
             policy = "rules test --stdin --json", snapshot = "rules snapshot --json",
             standby = "run --profile <primary> --standby <backup> --dry-run --json -- <program>",
-            sessionOptions = new[] { "--codex-events", "--policy", "--deny-direct", "--workspace", "--duration-ms", "--no-receipt", "--accept-system-conflict" }
+            standbyLowTraffic = "run --profile <primary> --standby <backup> --standby-low-traffic --dry-run --json -- <program>",
+            sessionOptions = new[] { "--codex-events", "--policy", "--deny-direct", "--workspace", "--duration-ms", "--no-receipt", "--accept-system-conflict", "--standby-low-traffic" }
         },
         dryRun = new[] { "doctor", "preflight", "apps", "guard", "run", "import", "subscription-add", "connect", "connect-auto", "disconnect" },
         wait = new[] { "disconnect" },

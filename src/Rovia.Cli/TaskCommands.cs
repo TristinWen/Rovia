@@ -98,6 +98,9 @@ internal static partial class RoviaCli
                     mode = request.SystemProxy ? "system" : request.Active ? "shared" : checkOnly ? "preflight" : "task",
                     standby = request.Standby != null,
                     periodicHealthChecks = request.Standby != null,
+                    fastFailover = request.Standby != null && !request.LowTrafficStandby,
+                    heartbeatIntervalMs = request.Standby != null && !request.LowTrafficStandby
+                        ? StandbyBackend.HeartbeatIntervalMs : (int?)null,
                     taskPolicy = request.Policy != null,
                     request.CodexEvents,
                     request.DurationMs,
@@ -128,6 +131,7 @@ internal static partial class RoviaCli
                     return WriteAgentResult(operation, plan, operationId: operationId, state: "planned");
                 if (request.DenyDirect) Console.WriteLine($"Task only: {directRulesBlocked} direct rules changed to block.");
                 if (conflict is not null) Console.WriteLine(AgentFailure(conflict).Message);
+                if (plan.fastFailover) Console.WriteLine($"Standby heartbeat every ~{plan.heartbeatIntervalMs} ms. Confirmed transport loss closes old connections. Only the client can retry.");
                 Console.WriteLine($"Child only via {string.Join(" / ", plan.backend)}. {plan.dnsPolicy} {plan.coverage}");
                 Console.WriteLine($"Permissions: {string.Join(", ", plan.requiredPermissions)}. {plan.undo}");
                 return 0;
@@ -189,7 +193,7 @@ internal static partial class RoviaCli
                             host.ClearBackendConfigs, host.StandbyEvent)
                         {
                             CheckWorkload = gate == null ? null : gate.CheckStandbyAsync,
-                            FastFailover = true,
+                            FastFailover = !request.LowTrafficStandby,
                             VerifyPeer = OperatingSystem.IsWindows() ? Rovia.Platform.Windows.Proxy.WindowsTaskPathGuard.Verify : null
                         };
                     }
