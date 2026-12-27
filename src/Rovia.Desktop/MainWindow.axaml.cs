@@ -331,8 +331,8 @@ public partial class MainWindow : Window
     private static string Explain(Exception error) => error switch
     {
         OperationCanceledException or TimeoutException => Pick("Timed out. Check the runtime and retry.", "响应超时，请检查后台状态后重试。"),
-        ProxyMismatchException => Pick("Proxy settings differ. Open Rovia - Manage to check the connection before switching clients.",
-            "系统代理设置不一致。请打开「Rovia - Manage」检查连接，断开后再切换客户端。"),
+        ProxyMismatchException => Pick("Proxy settings differ. Right-click Rovia and select Run as administrator to check the connection before switching clients.",
+            "系统代理设置不一致。右键点击 Rovia，选择「以管理员身份运行」，断开后再切换客户端。"),
         UnauthorizedAccessException => Pick("Access denied. Check permissions.", "访问被拒绝，请检查权限。"),
         JsonException => Pick("Unable to read local data.", "无法读取本地数据。"),
         _ => error.Message

@@ -137,6 +137,6 @@ public partial class MainWindow
         try { tray.Icon = StatusIcon(); }
         catch (Exception) { tray.Icon = Icon; }
         tray.ToolTipText = title;
-        trayStatus.Header = _readOnly && !_unknown ? $"{title} · Rovia - Manage" : title;
+        trayStatus.Header = _readOnly && !_unknown ? $"{title} · {Pick("Run as administrator", "以管理员身份运行")}" : title;
     }
 }

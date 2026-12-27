@@ -130,7 +130,7 @@ public sealed class DesktopLaunchTests : IDisposable
             Assert.Equal(Labels.Online, window.StatusText.Text);
             Assert.Contains("10808", window.EndpointText.Text);
             Assert.Equal(Labels.ReadOnlyStatus, window.PowerText.Text);
-            Assert.Contains("Rovia - Manage", window.MessageText.Text);
+            Assert.Equal(Labels.ManageHint, window.MessageText.Text);
             Assert.False(window.SpeedButton.IsEnabled);
             Assert.False(window.PowerButton.IsEnabled);
             window.Show();
@@ -187,7 +187,7 @@ public sealed class DesktopLaunchTests : IDisposable
         {
             await window.StartInTrayAsync();
             Assert.Equal(Labels.Unknown, window.StatusText.Text);
-            Assert.Contains("Rovia - Manage", window.MessageText.Text);
+            Assert.Contains(Labels.Pick("Run as administrator", "以管理员身份运行"), window.MessageText.Text);
             Assert.DoesNotContain("private.example", window.MessageText.Text);
             Assert.Equal(Labels.Check, window.PowerText.Text);
             Assert.False(window.SpeedButton.IsEnabled);
@@ -195,10 +195,10 @@ public sealed class DesktopLaunchTests : IDisposable
             proxy = proxy with { Override = "<local>" };
             await window.RefreshAsync();
             Assert.Equal(Labels.Unknown, window.StatusText.Text);
-            Assert.DoesNotContain("Rovia - Manage", window.MessageText.Text);
+            Assert.DoesNotContain(Labels.Pick("Run as administrator", "以管理员身份运行"), window.MessageText.Text);
             proxy = proxy with { Server = "127.0.0.1:2080" };
             await window.RefreshAsync();
-            Assert.Contains("Rovia - Manage", window.MessageText.Text);
+            Assert.Contains(Labels.Pick("Run as administrator", "以管理员身份运行"), window.MessageText.Text);
             proxy = proxy with { Server = "127.0.0.1:10808" };
             verified = true;
             await window.RefreshAsync();

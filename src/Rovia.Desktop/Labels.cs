@@ -119,8 +119,8 @@ public static class Labels
     public static string Offline => Pick("Disconnected", "未连接");
     public static string Online => Pick("Connected", "已连接");
     public static string ReadOnlyStatus => Pick("Read only", "只读");
-    public static string ManageHint => Pick("Open Rovia - Manage to disconnect, measure speed or view live logs.",
-        "打开「Rovia - Manage」可断开连接、测速或查看实时日志。");
+    public static string ManageHint => Pick("Right-click Rovia and select Run as administrator to disconnect, measure speed or view live logs.",
+        "右键点击 Rovia，选择「以管理员身份运行」，即可断开连接、测速或查看实时日志。");
     public static string Unknown => Pick("Status unavailable", "状态未知");
     public static string Connecting => Pick("Connecting…", "正在连接…");
     public static string Stopping => Pick("Disconnecting…", "正在断开…");
