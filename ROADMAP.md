@@ -315,3 +315,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3.1 · Require an inactive host and disarmed sign-in entries before replacing a rolled-back package. Keep a protected backup, restore interrupted updates and verify off without launching the desktop.
 - R15.3.1 · Explain the sign-in switch, explicit consent and how to distinguish a saved mode from an active TUN. Record the rollback timeout, independent Xray checks and disabled state after the update.
 - R15.3.1 · Point read-only and proxy conflict hints to Run as administrator on the same app. Keep the tray and window guidance consistent without a separate management launcher.
+- R15.3.1 · Keep legacy management launchers opt-in and retain the manual rollback action. Document how to use one desktop icon without enabling automatic takeover.

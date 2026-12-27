@@ -296,7 +296,6 @@ if ($ManualUpdate) {
     if (Test-Path -LiteralPath $login) { Confirm-Shortcut $login 'Login' }
     Confirm-Shortcut $open 'Open'
     if (Test-Path -LiteralPath $rollback) { Confirm-Shortcut $rollback 'Rollback' }
-    if (Test-Path -LiteralPath $manage) { throw 'Management shortcut exists' }
     $stamp = Get-IdentityStamp
 }
 if ($CheckOnly) { 'Package, installation protection and current mode verified.'; exit 0 }
@@ -322,8 +321,6 @@ if ($ManualUpdate) {
     exit 0
 }
 . "$app\scripts\RoviaSignIn.ps1"
-Set-ManagementShortcut $manage
-if (!(Test-Path -LiteralPath $rollback)) { Write-Shortcut $rollback $ps ($oldArgs + 'Rollback') }
 Write-Shortcut $open "$app\Rovia.Desktop.exe" ''
 if (Test-Path -LiteralPath $login) {
     Confirm-Shortcut $login 'Login'
@@ -331,9 +328,4 @@ if (Test-Path -LiteralPath $login) {
 }
 Start-Process -FilePath "$app\Rovia.Desktop.exe" -ArgumentList '--start-in-tray' -WorkingDirectory $app -WindowStyle Hidden
 if ((Get-IdentityStamp) -ne $stamp) { throw 'Unexpected session change' }
-# A missing optional helper must never leave the sign-in migration half done.
-if ([IO.File]::Exists($helper) -and !(Test-Path -LiteralPath $desktopLink)) {
-    try { Set-ManagementDesktop $desktopLink $helper $folder }
-    catch { Write-Warning 'Management remains available from the Start menu. Check the desktop link before repairing it.' }
-}
 'Manual mode installed. Existing proxy retained.'
