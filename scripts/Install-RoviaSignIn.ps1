@@ -21,7 +21,7 @@ if ($admin -ne $InstallHost.IsPresent) { throw 'Run installer as the interactive
 $env:PSModulePath = "$PSHOME\Modules"
 $env:PATH = "$env:SystemRoot\System32;$PSHOME"
 $plan = Get-Content -Raw -Encoding UTF8 -LiteralPath "$root\primary.json" | ConvertFrom-Json
-if ($plan.sid -ne $identity.User.Value -or !(Test-Path -LiteralPath "$root\primary.enabled")) { throw 'Primary inactive or owned by another user' }
+if ($plan.sid -ne $identity.User.Value -or (!$RepairManagement -and !(Test-Path -LiteralPath "$root\primary.enabled"))) { throw 'Primary inactive or owned by another user' }
 if (!$RepairManagement) {
     $Archive = (Get-Item -LiteralPath $Archive).FullName
     if ($Archive.Contains('"') -or (Get-FileHash -LiteralPath $Archive).Hash -ne $Sha256) { throw 'Archive changed' }
@@ -96,7 +96,6 @@ function Install-HostFiles {
 }
 function Install-SignIn {
     $stamp = Get-IdentityStamp
-    $registered = $false
     $rootScript = "$root\Start-RoviaPrimary.ps1"
     $backup = "$root\before-sign-in.ps1"
     $changed = $false
@@ -110,23 +109,8 @@ function Install-SignIn {
         [IO.File]::Copy("$app\scripts\Start-RoviaPrimary.ps1",$rootScript,$true)
         $changed = $true
         [IO.File]::WriteAllText("$root\sign-in.enabled",'15.3.1')
-        Register-RoviaLogon $app
-        $registered = $true
-        Write-InstallStage 'task-registered'
-        # Exercise the real task against the live host. It must attach without replacing either process.
-        $before = if (Test-Path -LiteralPath "$root\login.log") { (Get-Item -LiteralPath "$root\login.log").Length } else { 0 }
-        Start-ScheduledTask -TaskName $name -TaskPath '\'
-        $confirmed = $false
-        for ($i = 0; $i -lt 60; $i++) {
-            Start-Sleep -Milliseconds 500
-            if (!(Test-Path -LiteralPath "$root\login.log") -or (Get-Item -LiteralPath "$root\login.log").Length -le $before) { continue }
-            if ((Get-Content -LiteralPath "$root\login.log" -Tail 1) -notlike '* existing') { throw 'Unexpected activation' }
-            if ((Get-ScheduledTask -TaskName $name -TaskPath '\').State -ne 'Ready') { continue }
-            $confirmed = (Get-ScheduledTaskInfo -TaskName $name -TaskPath '\').LastTaskResult -eq 0
-            if ($confirmed) { break }
-        }
-        if (!$confirmed -or (Get-IdentityStamp) -ne $stamp) { throw 'Login test failed' }
-        Write-InstallStage 'task-tested-host-unchanged'
+        if ((Get-IdentityStamp) -ne $stamp) { throw 'Unexpected host change' }
+        Write-InstallStage 'manual-mode'
         # Only the old hidden UI may be retired. The detached host, core and sampler stay alive.
         foreach ($window in @(Get-Process -Name Rovia.Desktop -ErrorAction SilentlyContinue)) {
             if ($window.Path -eq "$root\Rovia.Desktop.exe" -and $window.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId -and
@@ -137,7 +121,6 @@ function Install-SignIn {
         Write-InstallStage 'installed'
     } catch {
         Write-InstallStage ('error-' + $_.InvocationInfo.ScriptLineNumber + '-' + $_.Exception.GetType().Name)
-        if ($registered) { Disable-RoviaLogon $app }
         if ($changed) {
             [IO.File]::Delete("$root\sign-in.enabled")
             [IO.File]::Copy($backup,$rootScript,$true)
@@ -252,7 +235,7 @@ if ($RepairManagement) {
     'Management shortcuts ready.'
     exit 0
 }
-Confirm-Shortcut $login 'Login'
+if (Test-Path -LiteralPath $login) { Confirm-Shortcut $login 'Login' }
 Confirm-Shortcut $open 'Open'
 if (Test-Path -LiteralPath $rollback) { Confirm-Shortcut $rollback 'Rollback' }
 if (Test-Path -LiteralPath $manage) { throw 'Management shortcut exists' }
@@ -275,12 +258,15 @@ if ($installer.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$root\sign-in.enable
 Set-ManagementShortcut $manage
 if (!(Test-Path -LiteralPath $rollback)) { Write-Shortcut $rollback $ps ($oldArgs + 'Rollback') }
 Write-Shortcut $open "$app\Rovia.Desktop.exe" ''
-Write-Shortcut $login $ps (Get-RoviaTrayArguments $app)
-& "$app\scripts\Start-RoviaTray.ps1"
+if (Test-Path -LiteralPath $login) {
+    Confirm-Shortcut $login 'Login'
+    Remove-Item -LiteralPath $login
+}
+Start-Process -FilePath "$app\Rovia.Desktop.exe" -ArgumentList '--start-in-tray' -WorkingDirectory $app -WindowStyle Hidden
 if ((Get-IdentityStamp) -ne $stamp) { throw 'Unexpected session change' }
 # A missing optional helper must never leave the sign-in migration half done.
 if ([IO.File]::Exists($helper) -and !(Test-Path -LiteralPath $desktopLink)) {
     try { Set-ManagementDesktop $desktopLink $helper $folder }
     catch { Write-Warning 'Management remains available from the Start menu. Check the desktop link before repairing it.' }
 }
-'Sign-in verified. Existing proxy retained.'
+'Manual mode installed. Existing proxy retained.'

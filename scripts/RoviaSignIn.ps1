@@ -49,3 +49,15 @@ function Disable-RoviaLogon([string]$AppPath) {
         $null = Disable-ScheduledTask -InputObject $task
     }
 }
+function Test-RoviaAutomaticSignIn {
+    # Running an old task or shortcut is not consent. The opt-in belongs to one account.
+    $flag = "$root\auto-connect.enabled"
+    if (![IO.File]::Exists("$root\primary.enabled") -or ![IO.File]::Exists("$root\sign-in.enabled") -or
+        ![IO.File]::Exists($flag)) { return $false }
+    try {
+        if ([IO.File]::GetAttributes($flag) -band [IO.FileAttributes]::ReparsePoint) { return $false }
+        $owner = (Get-Acl -LiteralPath $flag).GetOwner([Security.Principal.SecurityIdentifier]).Value
+        return ($owner -in 'S-1-5-18','S-1-5-32-544' -and
+            [string]::Equals([IO.File]::ReadAllText($flag), $sid, [StringComparison]::Ordinal))
+    } catch { return $false }
+}

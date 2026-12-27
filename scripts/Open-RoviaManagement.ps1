@@ -27,7 +27,7 @@ function New-ManagementStart([string]$RootPath) {
 function Open-Management {
     $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Rovia\R15.3'
     $data = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Rovia'
-    if (![IO.File]::Exists("$root\primary.enabled") -or ![IO.File]::Exists("$root\sign-in.enabled")) {
+    if (![IO.File]::Exists("$root\sign-in.enabled")) {
         throw 'Inactive installation'
     }
     $name = Get-ManagementSignal $data

@@ -3,9 +3,12 @@
 $ErrorActionPreference = 'Stop'
 $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Rovia\R15.3'
 $app = "$root\15.3.1"
-if ($PSScriptRoot -ne "$app\scripts" -or !(Test-Path -LiteralPath "$root\primary.enabled")) { return }
+if ($PSScriptRoot -ne "$app\scripts") { return }
+. "$app\scripts\RoviaSignIn.ps1"
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+if (!(Test-RoviaAutomaticSignIn)) { return }
 $plan = Get-Content -LiteralPath "$root\primary.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($plan.sid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { return }
+if ($plan.sid -ne $sid) { return }
 $env:ROVIA_DATA_DIR = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Rovia'
 $env:ROVIA_LISTEN_PORT = '10808'
 $env:ROVIA_MODE = 'tun-proxy'
@@ -26,4 +29,6 @@ try {
     throw
 }
 $arguments = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "{0}\Watch-Rovia.ps1" -OutputDirectory "{1}"' -f $root,$week
-Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $root -WindowStyle Hidden -ArgumentList $arguments
+if (Test-RoviaAutomaticSignIn) {
+    Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $root -WindowStyle Hidden -ArgumentList $arguments
+}

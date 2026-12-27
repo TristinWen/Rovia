@@ -90,7 +90,11 @@ function Restore-Previous {
     $owner = Get-Listener
     if ($owner -and $owner.Path -notin @($env:ROVIA_SING_BOX,$core)) { throw 'Another proxy owns the port' }
     if (Test-Path -LiteralPath $enabled) { Remove-Item -LiteralPath $enabled }
-    if ($managedLogin) { Disable-RoviaLogon $app }
+    if ($managedLogin) {
+        $flag = "$root\auto-connect.enabled"
+        if (Test-Path -LiteralPath $flag) { [IO.File]::Delete($flag) }
+        Disable-RoviaLogon $app
+    }
     $loginLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'Rovia R15.3.lnk'
     if (Test-Path -LiteralPath $loginLink) {
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut($loginLink)
@@ -135,17 +139,6 @@ function Restore-Previous {
 function Get-LoginArguments {
     return ('-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "{0}\Request-Rovia.ps1" -Action Login' -f $root)
 }
-function Register-Login {
-    $loginLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'Rovia R15.3.lnk'
-    if (Test-Path -LiteralPath $loginLink) { throw 'Existing startup shortcut' }
-    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($loginLink)
-    $link.TargetPath = $ps
-    $link.Arguments = Get-LoginArguments
-    $link.WorkingDirectory = $root
-    $link.IconLocation = "$desktop,0"
-    $link.WindowStyle = 7
-    $link.Save()
-}
 function Get-CheckedPair {
     Test-Original
     $previous = Get-Previous
@@ -164,16 +157,15 @@ $mutex = [Threading.Mutex]::new($false, "Local\Rovia.Primary.$($plan.sid)")
 if (!$mutex.WaitOne(0)) { exit 3 }
 $restore = $false
 try {
+    if ($Action -eq 'Login') { return } # Legacy startup links never authorize takeover.
     Write-Stage 'begin'
     if ($Action -eq 'Rollback') { Restore-Previous; return }
     if ($Action -eq 'Open') {
-        if (!(Test-Path -LiteralPath $enabled)) { throw 'Primary disabled' }
-        if ($managedLogin) {
-            # Explicit user action only. Opening management must not change the active connection.
-            Start-Process -FilePath $desktop -WorkingDirectory $app -WindowStyle Normal
-        } else {
-            Start-Process -FilePath $desktop -WorkingDirectory $root -WindowStyle Hidden -ArgumentList '--connect-auto --stable'
-        }
+        if (!$managedLogin -and !(Test-Path -LiteralPath $enabled)) { throw 'Primary disabled' }
+        # Opening a window must never request a connection, including after rollback.
+        Remove-Item Env:ROVIA_ADOPT_LISTENER -ErrorAction SilentlyContinue
+        if (!(Test-Path -LiteralPath $enabled)) { $env:ROVIA_MODE = 'system-proxy' }
+        Start-Process -FilePath $desktop -WorkingDirectory $app -WindowStyle Normal
         return
     }
     if ($Action -eq 'Check') {
@@ -195,18 +187,7 @@ try {
         Write-Stage 'port-released'
         Start-Primary
         [IO.File]::WriteAllText($enabled, 'enabled')
-        Register-Login
         $restore = $false
-    } else {
-        if (!(Test-Path -LiteralPath $enabled) -or (Get-Previous)) { return }
-        Start-Observer
-        for ($attempt = 1; $attempt -le 5; $attempt++) {
-            try { Start-Primary; break }
-            catch {
-                if ($attempt -eq 5 -or !(Test-Path -LiteralPath $enabled)) { throw }
-                Start-Sleep -Seconds 12
-            }
-        }
     }
     Start-Process -FilePath $desktop -ArgumentList '--start-in-tray' -WorkingDirectory $root -WindowStyle Hidden
     if ($Action -eq 'Takeover') { Start-Observer }

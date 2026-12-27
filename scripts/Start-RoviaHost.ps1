@@ -8,10 +8,10 @@ if ($args.Count -ne 0 -or $PSScriptRoot -ne "$app\scripts") { throw 'Invalid log
 $system = [Environment]::SystemDirectory
 $env:PSModulePath = "$PSHOME\Modules"
 $env:Path = "$system;$PSHOME"
-$enabled = "$root\primary.enabled"
-if (![IO.File]::Exists($enabled)) { exit 0 }
-$plan = [IO.File]::ReadAllText("$root\primary.json") | ConvertFrom-Json
+. "$app\scripts\RoviaSignIn.ps1"
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+if (!(Test-RoviaAutomaticSignIn)) { exit 0 }
+$plan = [IO.File]::ReadAllText("$root\primary.json") | ConvertFrom-Json
 if ($sid -ne $plan.sid) { throw 'Invalid login identity' }
 $cli = "$app\rovia.exe"
 $core = "$root\core\sing-box.exe"
@@ -22,8 +22,11 @@ function Write-LoginEvent([string]$Code) {
     [IO.File]::AppendAllText($log, [DateTimeOffset]::UtcNow.ToString('o') + ' ' + $Code + [Environment]::NewLine)
 }
 function Get-HostDisposition {
-    if (![IO.File]::Exists($enabled) -or (Get-Process -Name v2rayN -ErrorAction SilentlyContinue)) { return 'disabled' }
-    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort 10808 -ErrorAction SilentlyContinue)
+    if (!(Test-RoviaAutomaticSignIn) -or (Get-Process -Name v2rayN -ErrorAction SilentlyContinue)) { return 'disabled' }
+    $proxy = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction Stop
+    if ($proxy.AutoConfigURL -or ($proxy.ProxyEnable -and $proxy.ProxyServer -ne '127.0.0.1:10808')) { return 'disabled' }
+    # A failed ownership lookup must not be mistaken for an unused port.
+    $listeners = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object LocalPort -eq 10808)
     if ($listeners.Count -eq 0) { return 'start' }
     if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') { return 'occupied' }
     $owner = Get-Process -Id $listeners[0].OwningProcess -ErrorAction SilentlyContinue
@@ -62,7 +65,7 @@ function Start-VerifiedHost {
     $vars['ROVIA_ADOPT_LISTENER'] = '1'
     $vars['ROVIA_LOG_LEVEL'] = 'warning'
     $vars['ROVIA_ROUTE_POLICY'] = 'stable'
-    if (![IO.File]::Exists($enabled)) { return $false }
+    if ((Get-HostDisposition) -ne 'start') { return $false }
     $p = [Diagnostics.Process]::Start($start)
     try {
         $stdout = $p.StandardOutput.ReadToEndAsync()
