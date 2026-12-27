@@ -311,3 +311,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3.1 · Report a competing system proxy separately from a control pipe permission failure. Keep connection controls disabled until the host is independently verified.
 - R15.3.1 · Keep installation, window activation and old sign-in shortcuts from automatically connecting. Require a protected per-user opt-in and recheck competing proxies, listeners and opt-out before retrying.
 - R15.3.1 · Read the actual task, user shortcut and consent marker before reporting sign-in state. Apply only explicit changes with Windows approval and unwind incomplete activation.
+- R15.3.1 · Show sign-in state and explain the impact on TUN and port 10808 before enabling. Refresh after cancellation and allow inconsistent startup entries to be disabled.

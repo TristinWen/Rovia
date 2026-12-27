@@ -47,6 +47,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         SelectMode(_launch.Mode);
         SetupTray();
+        StartupButton.IsVisible = OperatingSystem.IsWindows();
+        StartupButton.Click += async (_, _) => await new SignInSettingsWindow().ShowDialog(this);
         LogList.ItemsSource = _events;
         ModeComboBox.SelectionChanged += (_, _) =>
         {

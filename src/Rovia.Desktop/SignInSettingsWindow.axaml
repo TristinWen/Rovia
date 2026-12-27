@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Rovia.Desktop" x:Class="Rovia.Desktop.SignInSettingsWindow"
+        Width="490" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner"
+        Title="{x:Static local:Labels.StartupTitle}" Icon="avares://Rovia.Desktop/Assets/rovia.ico">
+  <StackPanel Margin="24,20" Spacing="16">
+    <TextBlock Classes="title" FontSize="21" Text="{x:Static local:Labels.StartupTitle}"/>
+    <Border Classes="panel" Padding="16">
+      <StackPanel Spacing="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock x:Name="StateLabel" FontWeight="SemiBold" FontSize="17"
+                     TextWrapping="Wrap" VerticalAlignment="Center"/>
+          <Button Grid.Column="1" x:Name="RefreshButton" Classes="flat" Content="{x:Static local:Labels.Reload}"/>
+        </Grid>
+        <TextBlock x:Name="Details" TextWrapping="Wrap"/>
+        <TextBlock Text="{x:Static local:Labels.StartupImpact}" Classes="subtle" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Border>
+    <TextBlock Text="{x:Static local:Labels.StartupScope}" Classes="subtle" TextWrapping="Wrap"/>
+    <TextBlock x:Name="Problem" Foreground="#FFBEA6" IsVisible="False" TextWrapping="Wrap"/>
+    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+      <Button x:Name="DismissButton" IsCancel="True"/>
+      <Button x:Name="ChangeButton" IsEnabled="False"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

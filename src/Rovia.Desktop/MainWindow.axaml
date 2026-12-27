@@ -5,10 +5,13 @@
   <Grid ColumnDefinitions="304,*">
     <Border Background="#101826" BorderBrush="#253244" BorderThickness="0,0,1,0" Padding="16,0">
       <Grid RowDefinitions="78,Auto,Auto,Auto,*,Auto,Auto">
-        <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto" VerticalAlignment="Center">
           <Image Source="avares://Rovia.Desktop/Assets/rovia.png" Width="46" Height="46" />
           <TextBlock Grid.Column="1" Text="Rovia" Margin="6,0" FontSize="25" FontWeight="Bold" VerticalAlignment="Center" />
-          <Button Grid.Column="2" Classes="flat" Click="RefreshClicked" ToolTip.Tip="{x:Static local:Labels.Refresh}" AutomationProperties.Name="{x:Static local:Labels.Refresh}">
+          <Button Grid.Column="2" x:Name="StartupButton" Content="{x:Static local:Labels.Startup}"
+                  ToolTip.Tip="{x:Static local:Labels.StartupTitle}" AutomationProperties.Name="{x:Static local:Labels.StartupTitle}"
+                  FontSize="13" Padding="10,6" IsVisible="False"/>
+          <Button Grid.Column="3" Classes="flat" Click="RefreshClicked" ToolTip.Tip="{x:Static local:Labels.Refresh}" AutomationProperties.Name="{x:Static local:Labels.Refresh}">
             <Path Stroke="#ADC2DD" StrokeThickness="1.6" Data="M17,7 A8,8 0 1 0 17,13 M17,1 L17,7 L11,7" Width="20" Height="20"/>
           </Button>
         </Grid>

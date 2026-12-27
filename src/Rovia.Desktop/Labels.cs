@@ -108,6 +108,14 @@ public static class Labels
     public static string Download => Pick("Download", "下载速度");
     public static string LocalProxy => Pick("Local proxy", "本地代理");
     public static string MinimizeToTray => Pick("Minimize to tray", "最小化到托盘");
+    public static string Startup => Pick("Startup", "自启动");
+    public static string StartupTitle => Pick("Auto-connect at Windows sign-in", "登录 Windows 时自动连接");
+    public static string StartupImpact => Pick(
+        "When enabled, Rovia starts TUN and sets the Windows proxy to 127.0.0.1:10808 at sign-in. Other proxy apps may be unable to use this port.",
+        "开启后，每次登录时 Rovia 会启动 TUN，并将系统代理设为 127.0.0.1:10808。其他代理软件可能无法使用此端口。");
+    public static string StartupScope => Pick(
+        "Only for your Windows account. Changes apply at next sign-in and leave your current connection unchanged.",
+        "只对你的 Windows 账户生效。从下次登录起应用，不改变当前连接。");
     public static string Offline => Pick("Disconnected", "未连接");
     public static string Online => Pick("Connected", "已连接");
     public static string ReadOnlyStatus => Pick("Read only", "只读");
