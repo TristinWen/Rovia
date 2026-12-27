@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Install')][string]$Archive,
     [Parameter(Mandatory,ParameterSetName='Install')][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$Sha256,
     [Parameter(ParameterSetName='Install')][switch]$CheckOnly,
+    [Parameter(ParameterSetName='Install')][switch]$ManualUpdate,
     [Parameter(ParameterSetName='Install')][switch]$InstallHost,
     [Parameter(Mandatory,ParameterSetName='Repair')][switch]$RepairManagement
 )
@@ -21,7 +22,7 @@ if ($admin -ne $InstallHost.IsPresent) { throw 'Run installer as the interactive
 $env:PSModulePath = "$PSHOME\Modules"
 $env:PATH = "$env:SystemRoot\System32;$PSHOME"
 $plan = Get-Content -Raw -Encoding UTF8 -LiteralPath "$root\primary.json" | ConvertFrom-Json
-if ($plan.sid -ne $identity.User.Value -or (!$RepairManagement -and !(Test-Path -LiteralPath "$root\primary.enabled"))) { throw 'Primary inactive or owned by another user' }
+if ($plan.sid -ne $identity.User.Value -or (!$RepairManagement -and !$ManualUpdate -and !(Test-Path -LiteralPath "$root\primary.enabled"))) { throw 'Primary inactive or owned by another user' }
 if (!$RepairManagement) {
     $Archive = (Get-Item -LiteralPath $Archive).FullName
     if ($Archive.Contains('"') -or (Get-FileHash -LiteralPath $Archive).Hash -ne $Sha256) { throw 'Archive changed' }
@@ -34,7 +35,9 @@ if (!$RepairManagement) {
             if (!$package.GetEntry("Rovia/$part")) { throw 'Package lacks R15.3.1 sign-in support' }
         }
     } finally { $package.Dispose() }
-    foreach ($reserved in $app,"$root\upgrade-15.3.1.zip","$root\upgrade-15.3.1","$root\before-sign-in.ps1","$root\sign-in.enabled") {
+    $reservedPaths = @("$root\upgrade-15.3.1.zip","$root\upgrade-15.3.1")
+    if (!$ManualUpdate) { $reservedPaths += @($app,"$root\before-sign-in.ps1","$root\sign-in.enabled","$root\auto-connect.enabled") }
+    foreach ($reserved in $reservedPaths) {
         if (Test-Path -LiteralPath $reserved) { throw 'Existing installation or unfinished upgrade. Check upgrade.log.' }
     }
 }
@@ -94,6 +97,55 @@ function Install-HostFiles {
         Confirm-Location $path
     }
 }
+function Confirm-ManualMode {
+    # Updating a rolled-back installation never opts the user back in or starts an app.
+    if ((Test-Path -LiteralPath "$root\primary.enabled") -or (Test-Path -LiteralPath "$root\auto-connect.enabled") -or
+        (Test-Path -LiteralPath $login)) { throw 'Sign-in or takeover still active' }
+    foreach ($path in $app,"$app\scripts","$app\scripts\RoviaSignIn.ps1","$root\sign-in.enabled") {
+        Confirm-Location $path
+    }
+    if ([IO.File]::ReadAllText("$root\sign-in.enabled") -ne '15.3.1') { throw 'Unknown version' }
+    if (Get-Process -Name rovia,Rovia.Desktop -ErrorAction SilentlyContinue) { throw 'Close Rovia before updating' }
+    . "$app\scripts\RoviaSignIn.ps1"
+    $name = Get-RoviaTaskName
+    $task = Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object TaskName -eq $name
+    if ($task -and ($task.State -ne 'Disabled' -or !(Test-RoviaTaskDefinition $task $app $identity.User.Value))) {
+        throw 'Unexpected task or enabled sign-in'
+    }
+}
+function Update-ManualPackage {
+    $mutex = [Threading.Mutex]::new($false, "Local\Rovia.Primary.$($plan.sid)")
+    if (!$mutex.WaitOne(0)) { throw 'Another operation is in progress' }
+    $backup = Join-Path $root ('manual-backup-' + [guid]::NewGuid().ToString('N'))
+    $entry = "$root\Start-RoviaPrimary.ps1"
+    $moved = $false
+    try {
+        Confirm-ManualMode
+        $null = [IO.Directory]::CreateDirectory($backup)
+        Confirm-Location $backup
+        [IO.File]::Copy($entry,"$backup\Start-RoviaPrimary.ps1",$false)
+        [IO.Directory]::Move($app,"$backup\15.3.1")
+        $moved = $true
+        Install-HostFiles
+        foreach ($file in 'Start-RoviaPrimary.ps1','Start-RoviaTray.ps1','Set-RoviaAutoConnect.ps1','RoviaSignIn.ps1') {
+            Confirm-Location "$app\scripts\$file"
+        }
+        [IO.File]::Copy("$app\scripts\Start-RoviaPrimary.ps1",$entry,$true)
+        Confirm-ManualMode
+        Write-InstallStage 'manual-update-verified'
+    } catch {
+        if ($moved) {
+            if ([IO.Directory]::Exists($app)) { [IO.Directory]::Move($app,"$backup\incomplete") }
+            [IO.Directory]::Move("$backup\15.3.1",$app)
+            [IO.File]::Copy("$backup\Start-RoviaPrimary.ps1",$entry,$true)
+        }
+        Write-InstallStage ('manual-update-error-' + $_.InvocationInfo.ScriptLineNumber)
+        throw
+    } finally {
+        $mutex.ReleaseMutex()
+        $mutex.Dispose()
+    }
+}
 function Install-SignIn {
     $stamp = Get-IdentityStamp
     $rootScript = "$root\Start-RoviaPrimary.ps1"
@@ -131,7 +183,10 @@ function Install-SignIn {
 foreach ($protected in (Split-Path -Parent $root),$root,"$root\core","$root\core\sing-box.exe","$root\primary.json","$root\Start-RoviaPrimary.ps1") {
     Confirm-Location $protected
 }
-if ($InstallHost) { Install-SignIn; exit 0 }
+if ($InstallHost) {
+    if ($ManualUpdate) { Update-ManualPackage } else { Install-SignIn }
+    exit 0
+}
 $shell = New-Object -ComObject WScript.Shell
 function Confirm-Shortcut([string]$Path, [string]$Action) {
     if (!(Test-Path -LiteralPath $Path)) { throw 'Missing shortcut' }
@@ -235,13 +290,18 @@ if ($RepairManagement) {
     'Management shortcuts ready.'
     exit 0
 }
-if (Test-Path -LiteralPath $login) { Confirm-Shortcut $login 'Login' }
-Confirm-Shortcut $open 'Open'
-if (Test-Path -LiteralPath $rollback) { Confirm-Shortcut $rollback 'Rollback' }
-if (Test-Path -LiteralPath $manage) { throw 'Management shortcut exists' }
-$stamp = Get-IdentityStamp
-if ($CheckOnly) { 'Package, installation protection, live listener and shortcuts verified.'; exit 0 }
+if ($ManualUpdate) {
+    Confirm-ManualMode
+} else {
+    if (Test-Path -LiteralPath $login) { Confirm-Shortcut $login 'Login' }
+    Confirm-Shortcut $open 'Open'
+    if (Test-Path -LiteralPath $rollback) { Confirm-Shortcut $rollback 'Rollback' }
+    if (Test-Path -LiteralPath $manage) { throw 'Management shortcut exists' }
+    $stamp = Get-IdentityStamp
+}
+if ($CheckOnly) { 'Package, installation protection and current mode verified.'; exit 0 }
 $params = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "{0}" -Archive "{1}" -Sha256 {2} -InstallHost' -f $PSCommandPath,$Archive,$Sha256
+if ($ManualUpdate) { $params += ' -ManualUpdate' }
 try {
     $installer = Start-Process -FilePath $ps -ArgumentList $params -WorkingDirectory $root -Verb RunAs -WindowStyle Hidden -PassThru
 } catch {
@@ -254,6 +314,13 @@ try {
 }
 $installer.WaitForExit()
 if ($installer.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$root\sign-in.enabled")) { throw 'Installation incomplete' }
+if ($ManualUpdate) {
+    Confirm-ManualMode
+    $null = & $ps -NoProfile -NonInteractive -File "$app\scripts\Set-RoviaAutoConnect.ps1" -Action Status
+    if ($LASTEXITCODE -ne 20) { throw 'Automatic connection was not confirmed off' }
+    'Manual update verified. Automatic connection remains off.'
+    exit 0
+}
 . "$app\scripts\RoviaSignIn.ps1"
 Set-ManagementShortcut $manage
 if (!(Test-Path -LiteralPath $rollback)) { Write-Shortcut $rollback $ps ($oldArgs + 'Rollback') }
