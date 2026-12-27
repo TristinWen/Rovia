@@ -30,7 +30,7 @@ if (!$RepairManagement) {
     try {
         foreach ($part in 'Rovia.Desktop.exe','Rovia.Desktop.dll','rovia.exe','rovia.dll','runtime/rovia.exe',
             'runtime/rovia.dll','scripts/RoviaSignIn.ps1','scripts/Start-RoviaHost.ps1','scripts/Start-RoviaTray.ps1',
-            'scripts/Start-RoviaPrimary.ps1') {
+            'scripts/Start-RoviaPrimary.ps1','scripts/Set-RoviaAutoConnect.ps1') {
             if (!$package.GetEntry("Rovia/$part")) { throw 'Package lacks R15.3.1 sign-in support' }
         }
     } finally { $package.Dispose() }

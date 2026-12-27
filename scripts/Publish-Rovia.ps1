@@ -85,7 +85,7 @@ try {
     }
     # The primary installation verifies the whole ZIP before copying any login actions.
     $null = [IO.Directory]::CreateDirectory((Join-Path $root 'scripts'))
-    foreach ($script in 'Start-RoviaHost.ps1','Start-RoviaTray.ps1','RoviaSignIn.ps1','Start-RoviaPrimary.ps1') {
+    foreach ($script in 'Start-RoviaHost.ps1','Start-RoviaTray.ps1','RoviaSignIn.ps1','Start-RoviaPrimary.ps1','Set-RoviaAutoConnect.ps1') {
         $source = Get-Item -LiteralPath (Join-Path $PSScriptRoot $script)
         if ($source.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected script link.' }
         Copy-Item -LiteralPath $source.FullName -Destination (Join-Path $root 'scripts')
