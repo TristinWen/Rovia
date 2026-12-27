@@ -313,3 +313,4 @@ Update this file in the same commit as changes to implementation or validation s
 - R15.3.1 · Read the actual task, user shortcut and consent marker before reporting sign-in state. Apply only explicit changes with Windows approval and unwind incomplete activation.
 - R15.3.1 · Show sign-in state and explain the impact on TUN and port 10808 before enabling. Refresh after cancellation and allow inconsistent startup entries to be disabled.
 - R15.3.1 · Require an inactive host and disarmed sign-in entries before replacing a rolled-back package. Keep a protected backup, restore interrupted updates and verify off without launching the desktop.
+- R15.3.1 · Explain the sign-in switch, explicit consent and how to distinguish a saved mode from an active TUN. Record the rollback timeout, independent Xray checks and disabled state after the update.
