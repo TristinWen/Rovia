@@ -179,10 +179,14 @@ public partial class MainWindow : Window
         RenderStatus();
     }
 
+    private bool _proxyMismatch;
+
     private void UnknownState(Exception error)
     {
-        if (!_unknown)
+        bool mismatch = error is ProxyMismatchException;
+        if (!_unknown || _proxyMismatch != mismatch)
             Notify($"{Unknown} · {Explain(error)}", true);
+        _proxyMismatch = mismatch;
         _unknown = true;
         RenderStatus();
     }
@@ -213,7 +217,8 @@ public partial class MainWindow : Window
         Title = $"Rovia · {status.Text}";
         StatusDot.Fill = Brush.Parse(status.Color);
         UpdateTray();
-        RouteText.Text = _unknown ? Pick("Cannot confirm the runtime session.", "无法确认当前后台会话。") : online ? $"{_state!.NodeName}   ·   {_state.BackendName}" :
+        RouteText.Text = _unknown && _proxyMismatch ? Pick("Windows proxy settings differ from the saved session.", "系统代理设置与保存的会话不一致。") :
+            _unknown ? Pick("Cannot confirm the runtime session.", "无法确认当前后台会话。") : online ? $"{_state!.NodeName}   ·   {_state.BackendName}" :
             empty ? EmptyHint : choosing ? Pick("Select a route or clear the search.", "请选择节点或清空搜索。") :
             selected is null ? $"{Auto}   ·   {Stability}" : $"{selected.Name}   ·   {selected.Protocol}";
         ToolTip.SetTip(RouteText, RouteText.Text);
@@ -324,6 +329,8 @@ public partial class MainWindow : Window
     private static string Explain(Exception error) => error switch
     {
         OperationCanceledException or TimeoutException => Pick("Timed out. Check the runtime and retry.", "响应超时，请检查后台状态后重试。"),
+        ProxyMismatchException => Pick("Proxy settings differ. Open Rovia - Manage to check the connection before switching clients.",
+            "系统代理设置不一致。请打开「Rovia - Manage」检查连接，断开后再切换客户端。"),
         UnauthorizedAccessException => Pick("Access denied. Check permissions.", "访问被拒绝，请检查权限。"),
         JsonException => Pick("Unable to read local data.", "无法读取本地数据。"),
         _ => error.Message

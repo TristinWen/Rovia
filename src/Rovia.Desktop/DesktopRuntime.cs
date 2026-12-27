@@ -31,10 +31,14 @@ internal sealed record CommandResult(int ExitCode, string Output, string Error)
 
 internal readonly record struct DesktopStatus(RuntimeState? State, bool ReadOnly = false);
 
+internal sealed class ProxyMismatchException(UnauthorizedAccessException denied)
+    : UnauthorizedAccessException("Windows proxy settings differ from the saved session.", denied) { }
+
 /// <summary>Separates detached host control, status validation and CLI launching from the window.</summary>
 internal sealed class DesktopRuntime(string directory, string? pipeName = null,
     Func<CancellationToken, Task<RuntimeState>>? readStatus = null,
-    Func<string, RuntimeState, RuntimeState?>? verifySnapshot = null)
+    Func<string, RuntimeState, RuntimeState?>? verifySnapshot = null,
+    Func<SystemProxySnapshot>? readProxy = null)
 {
     private readonly RuntimeStateStore _store = new(Path.Combine(directory, "runtime-state.json"));
     private readonly RuntimeControlClient _client = new(pipeName ?? $"rovia-{Environment.UserName}");
@@ -54,18 +58,41 @@ internal sealed class DesktopRuntime(string directory, string? pipeName = null,
         {
             live = await (readStatus?.Invoke(token) ?? _client.SendAsync("status", cancellationToken: token));
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException denied)
         {
             // A standard user's tray cannot control the elevated host. Require independent
             // process, listener, route and system proxy verification on every refresh.
             var verify = verifySnapshot ?? VerifiedProxySnapshot.Read;
             var verified = await Task.Run(() => verify(directory, saved), token);
-            if (verified == null) throw;
+            if (verified == null)
+            {
+                if (await Task.Run(() => ProxyDiffers(saved), token))
+                    throw new ProxyMismatchException(denied);
+                throw;
+            }
             return new(verified, ReadOnly: true);
         }
         if (live.ProcessId != saved.ProcessId || live.StartedAt != saved.StartedAt)
             throw new IOException("The runtime session changed. Refresh to retry.");
         return new(live);
+    }
+
+    // This comparison can only explain a refused snapshot. It cannot verify a connection.
+    private bool ProxyDiffers(RuntimeState saved)
+    {
+        if (saved is not { TrafficMode: "tun-proxy", Switching: false, BackendName: "sing-box" } ||
+            !Uri.TryCreate(saved.LocalEndpoint, UriKind.Absolute, out var endpoint) ||
+            endpoint.Port <= 0 || saved.LocalEndpoint != $"socks5://127.0.0.1:{endpoint.Port}/") return false;
+        try
+        {
+            var proxy = readProxy?.Invoke() ?? (OperatingSystem.IsWindows() ? new WindowsSystemProxySettings().Read() : null);
+            return proxy != null && (proxy.GetLoopbackPort() != endpoint.Port || proxy.Override != "<local>");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException
+            or InvalidOperationException or FormatException or InvalidCastException or OverflowException)
+        {
+            return false;
+        }
     }
 
     public Task<IReadOnlyList<RuntimeLiveLogEntry>> LogsAsync(long cursor, CancellationToken token) =>

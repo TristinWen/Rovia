@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Rovia.Config.Storage;
 using Rovia.Core.Models;
+using Rovia.Platform.Windows.Proxy;
 using Rovia.Runtime.Runtime;
 
 namespace Rovia.Desktop.Tests;
@@ -165,6 +166,46 @@ public sealed class DesktopLaunchTests : IDisposable
         await Assert.ThrowsAsync<TimeoutException>(() =>
             Client(new TimeoutException()).ObserveAsync(CancellationToken.None));
         Assert.Equal(1, checks);
+    }
+
+    [AvaloniaFact]
+    public async Task ChangedProxyExplainsDeniedStatusWithoutGrantingControl()
+    {
+        var state = new RuntimeState
+        {
+            IsRunning = true, ProcessId = Environment.ProcessId, StartedAt = DateTimeOffset.UtcNow,
+            TrafficMode = "tun-proxy", BackendName = "sing-box", LocalEndpoint = "socks5://127.0.0.1:10808/"
+        };
+        new RuntimeStateStore(Path.Combine(_dir.FullName, "runtime-state.json")).Write(state);
+        SystemProxySnapshot proxy = new(true, "127.0.0.1:10808", "private.example", null);
+        bool verified = false;
+        var runtime = new DesktopRuntime(_dir.FullName, _pipe, _ => throw new UnauthorizedAccessException(),
+            (_, saved) => verified ? saved : null, () => proxy);
+        var window = new MainWindow(_dir.FullName, launch: new(Tray: true, Connect: true, Mode: "tun-proxy"),
+            runtime: runtime, connect: (_, _, _, _, _) => throw new InvalidOperationException("Unexpected connection"));
+        try
+        {
+            await window.StartInTrayAsync();
+            Assert.Equal(Labels.Unknown, window.StatusText.Text);
+            Assert.Contains("Rovia - Manage", window.MessageText.Text);
+            Assert.DoesNotContain("private.example", window.MessageText.Text);
+            Assert.Equal(Labels.Check, window.PowerText.Text);
+            Assert.False(window.SpeedButton.IsEnabled);
+            Assert.Equal(string.Empty, window.EndpointText.Text);
+            proxy = proxy with { Override = "<local>" };
+            await window.RefreshAsync();
+            Assert.Equal(Labels.Unknown, window.StatusText.Text);
+            Assert.DoesNotContain("Rovia - Manage", window.MessageText.Text);
+            proxy = proxy with { Server = "127.0.0.1:2080" };
+            await window.RefreshAsync();
+            Assert.Contains("Rovia - Manage", window.MessageText.Text);
+            proxy = proxy with { Server = "127.0.0.1:10808" };
+            verified = true;
+            await window.RefreshAsync();
+            Assert.Equal(Labels.ReadOnlyStatus, window.PowerText.Text);
+            Assert.False(window.PowerButton.IsEnabled);
+        }
+        finally { window.Close(); }
     }
 
     [AvaloniaFact]
